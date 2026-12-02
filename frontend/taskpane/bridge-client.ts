@@ -145,7 +145,7 @@ export class BridgeClient {
     this.ws.onopen = () => {
       this.reconnectAttempt = 0;
       const runtime = activeRuntime();
-      const { tools } = activeHost();
+      const { tools, readsLocalFiles } = activeHost();
       this.send({
         type: "hello",
         protocolVersion: PROTOCOL_VERSION,
@@ -156,6 +156,7 @@ export class BridgeClient {
           platform: runtime.platform,
           locale: runtime.locale,
           ...(tools ? { tools: [...tools] } : {}),
+          ...(readsLocalFiles ? { localFiles: true } : {}),
           ...((window as { __EXCEL_PARTNER_STANDALONE__?: boolean }).__EXCEL_PARTNER_STANDALONE__ ? { standalone: true } : {}),
         },
       });

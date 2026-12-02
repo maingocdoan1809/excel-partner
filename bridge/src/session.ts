@@ -152,9 +152,15 @@ export class WorkbookSession implements ProviderSessionState {
     this.lastActivityAt = Date.now();
   }
 
+  /** The pane takes pictures and workbooks as files on this machine (see `ClientInfo.localFiles`). */
+  get localFiles(): boolean {
+    return this.clientInfo?.localFiles === true;
+  }
+
   /** What the tool gates and the catalog need: the groups the user switched on, plus what this pane can execute. */
   toolGroups(): ToolGroups {
-    return this.paneTools ? { ...this.capabilities, paneTools: this.paneTools } : this.capabilities;
+    const groups: ToolGroups = this.paneTools ? { ...this.capabilities, paneTools: this.paneTools } : this.capabilities;
+    return this.clientInfo?.runtime === "wps" ? { ...groups, runtime: "wps" } : groups;
   }
 
   get isBusy(): boolean {

@@ -47,8 +47,12 @@ export function setupPanels(deps: PanelsDeps) {
     return null;
   }
 
+  // Older embedded browsers (WPS ships Chromium 104) have no Popover API: `:popover-open` throws there,
+  // so floating menus fall back to `data-floating-open`.
+  const nativePopover = typeof HTMLElement.prototype.showPopover === "function";
+  const openFloatingSelector = nativePopover ? ':popover-open, [data-floating-open="true"]' : '[data-floating-open="true"]';
   function isFloatingOpen(element: HTMLElement): boolean {
-    return element.matches(":popover-open") || element.dataset.floatingOpen === "true";
+    return (nativePopover && element.matches(":popover-open")) || element.dataset.floatingOpen === "true";
   }
   function closeFloating(element: HTMLElement): void {
     if (typeof element.hidePopover === "function") element.hidePopover();
@@ -59,7 +63,7 @@ export function setupPanels(deps: PanelsDeps) {
 
   function openFloating(element: HTMLElement, anchor: HTMLElement): void {
     const wasOpen = isFloatingOpen(element);
-    for (const popover of document.querySelectorAll<HTMLElement>(':popover-open, [data-floating-open="true"]')) closeFloating(popover);
+    for (const popover of document.querySelectorAll<HTMLElement>(openFloatingSelector)) closeFloating(popover);
     if (wasOpen) return;
     element.classList.add("compact-popover");
     element.setAttribute("popover", "auto");
@@ -85,7 +89,7 @@ export function setupPanels(deps: PanelsDeps) {
       openFloating(els.panels[name], byId(name === "history" ? "history-button" : "changes-button"));
       return;
     }
-    for (const popover of document.querySelectorAll<HTMLElement>(':popover-open, [data-floating-open="true"]')) closeFloating(popover);
+    for (const popover of document.querySelectorAll<HTMLElement>(openFloatingSelector)) closeFloating(popover);
     byId("settings-tools-section").append(byId("tools-menu"));
     if (name === "skills") { els.panels.skills.removeAttribute("popover"); els.panels.skills.classList.remove("compact-popover"); els.panels.skills.removeAttribute("style"); }
     const previous = openPanel();

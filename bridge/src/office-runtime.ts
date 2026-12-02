@@ -47,6 +47,7 @@ import type { TestSessions } from "./test-sessions.js";
 import { KnowledgeError, siteKey, type SiteKnowledge } from "./site-knowledge.js";
 import { TestScriptError, type TestScripts } from "./test-scripts.js";
 import { CrashGuard, crashBlockedMessage } from "./crash-guard.js";
+import type { ScratchFiles } from "./scratch-files.js";
 import { isDisconnectedMidCall, type WorkbookSession } from "./session.js";
 import { enrichWindowsSelection, type SelectionEnricher } from "./windows-selection.js";
 
@@ -81,6 +82,8 @@ export interface InternalToolRequest {
  */
 export class OfficeRuntime {
   mcpServers?: McpServers;
+  /** Where files for a pane that opens files by path are written; without it such a pane gets the same base64 as any other. */
+  scratch: ScratchFiles | null = null;
   /** The admin policy (see policy.ts); the tools it switches off are refused here whatever the provider asks for. */
   policy: AdminPolicy = OPEN_POLICY;
   readonly externalTools = new ExternalTools();
@@ -250,7 +253,13 @@ export class OfficeRuntime {
     session.touch();
     this.log?.debug("tool -> pane", { sessionId: session.id, tool: request.tool });
     const started = Date.now();
-    let result = await session.requestTool(request.tool, parsed, this.timeoutMs);
+    const handoff = this.handOverFiles(session, request.tool, parsed);
+    let result: ToolResult;
+    try {
+      result = this.collectFiles(handoff, await session.requestTool(request.tool, handoff.args, this.timeoutMs));
+    } finally {
+      this.scratch?.remove(handoff.files);
+    }
     if (!result.ok && result.error.code === "disconnected" && isDisconnectedMidCall(result.error.message)) {
       this.crashGuard.record(request.tool, request.args);
     }
@@ -739,6 +748,43 @@ export class OfficeRuntime {
     }
   }
 
+  /**
+   * A pane that opens files by path (`localFiles`) is handed the picture or workbook as a file, and asked to export a rendered
+   * range as one, instead of moving the bytes through the socket. The files live for this call only.
+   */
+  private handOverFiles(session: WorkbookSession, tool: string, args: unknown): FileHandoff {
+    const none: FileHandoff = { args, files: [] };
+    if (!session.localFiles || !this.scratch) return none;
+    const input = args as Record<string, unknown>;
+    if (tool === "insert_image" && typeof input.imageBase64 === "string" && input.imageBase64) {
+      const file = this.scratch.write(Buffer.from(input.imageBase64, "base64"), IMAGE_EXTENSION[String(input.mimeType)] ?? ".png");
+      return { args: { ...input, imageBase64: "", imagePath: file }, files: [file] };
+    }
+    if (tool === "insert_sheets_from_file" && typeof input.fileBase64 === "string" && input.fileBase64) {
+      const file = this.scratch.write(Buffer.from(input.fileBase64, "base64"), ".xlsx");
+      return { args: { ...input, fileBase64: "", filePath: file }, files: [file] };
+    }
+    if (RENDERED_IMAGE_TOOLS.has(tool)) {
+      const file = this.scratch.reserve(".png");
+      return { args: { ...input, exportPath: file }, files: [file], exportPath: file };
+    }
+    return none;
+  }
+
+  /** The picture the pane exported to the path it was given becomes the `image` data every pane returns. */
+  private collectFiles(handoff: FileHandoff, result: ToolResult): ToolResult {
+    const image = result.ok ? (result.data as { image?: { mimeType?: string; path?: string } } | null)?.image : undefined;
+    if (!handoff.exportPath || !this.scratch || !result.ok || !image || image.path !== handoff.exportPath) return result;
+    try {
+      const bytes = this.scratch.read(handoff.exportPath, handoff.files, MAX_EXPORTED_IMAGE_BYTES);
+      if (!bytes) return error("office_error", "the application did not write the picture of the range");
+      return { ok: true, data: { ...(result.data as object), image: { mimeType: image.mimeType ?? "image/png", data: bytes.toString("base64") } } };
+    } catch (err) {
+      if (err instanceof RangeError) return error("size_limit_exceeded", "the rendered image is too large; render a smaller range (about 50 rows or fewer)");
+      throw err;
+    }
+  }
+
   /** The pane can neither read the bridge's disk nor download freely, so the picture travels with the request. */
   private async attachImage(session: WorkbookSession, input: InsertImageInput): Promise<ResolvedInsertImageInput | ToolResult> {
     const signal = session.turnController?.signal;
@@ -934,6 +980,15 @@ const CODE_TOOLS = new Set(["run_python", "run_skill_script"]);
 const BROWSER_TOOLS = new Set(["playwright_browser", "open_test_browser", "list_test_sessions", "save_test_script", "finish_test_run"]);
 
 /** Why the admin policy refuses a tool, or null. */
+/** What a call to the pane carries once files are handed over: the arguments, the files to remove afterwards, and the one the pane writes. */
+interface FileHandoff { args: unknown; files: string[]; exportPath?: string }
+
+/** Tools that render something to a picture: a pane that opens files by path writes it to a file the bridge names and reads back. */
+const RENDERED_IMAGE_TOOLS: ReadonlySet<string> = new Set(["read_range_image", "export_slide_image", "verify_slide_visual"]);
+const IMAGE_EXTENSION: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif" };
+/** The largest exported picture returned to the model: the base64 of the Office.js limit (1.5 million characters). */
+const MAX_EXPORTED_IMAGE_BYTES = 1_125_000;
+
 export function policyRefusal(policy: AdminPolicy, tool: string, external: boolean): string | null {
   if (external && !policy.allowExternalMcp) return "External MCP servers are turned off by your administrator.";
   if (CODE_TOOLS.has(tool) && !policy.allowCodeExecution) return "Running code on this computer is turned off by your administrator.";

@@ -1,15 +1,21 @@
-import type { CreateArtifactInput, ToolResult } from "../../../../protocol/src/index.js";
-import { ToolFailure, toToolError } from "../../executor/common.js";
 import type { HostAdapter, RangePlace } from "../../host/types.js";
 import { wpsApp } from "../api.js";
+import { SHARED_TOOLS, wpsToolRunner, type Handler } from "../tool-runner.js";
 import { formatRange } from "./format.js";
 import { findSheet, workbook, worksheets } from "./model.js";
 import { getSelection, getSelectionLabel, getSheets, readRange, searchData } from "./read.js";
+import { setCells } from "./cells.js";
+import { manageNames, pageLayout, resizeRange, sheetView } from "./layout.js";
+import { analyzeRange, checkFormulaConsistency, findErrors, getCellRanges, traceFormula } from "./inspect.js";
+import { insertImage, insertSheetsFromFile, readRangeImage } from "./media.js";
+import { getObjects, modifyChart, modifyPivotTable, modifyTable } from "./objects.js";
 import { findReplace } from "./replace.js";
+import { addConnector, addLine, addShape, deleteShapes, listShapes, updateShape, validateFlowchart } from "./shapes.js";
+import { conditionalFormat, dataValidation } from "./rules.js";
 import { filterRange, insertRows, manageSheet, mergeRange, modifyStructure, sortRange } from "./structure.js";
+import { executeScript } from "./script.js";
+import { recordTestResults } from "./testing.js";
 import { clearRange, copyTo, setFormula, writeRange } from "./write.js";
-
-type Handler = (args: never) => Promise<unknown>;
 
 /** The tools WPS Spreadsheets runs, by name. The names and arguments are the Office tools': the model sees one catalog. */
 const READ_TOOLS: Record<string, Handler> = {
@@ -17,8 +23,16 @@ const READ_TOOLS: Record<string, Handler> = {
   get_sheets: getSheets,
   read_range: readRange,
   search_data: searchData,
-  // The pane draws the preview card from the call itself; the tool only acknowledges it.
-  create_artifact: async (input: CreateArtifactInput) => ({ filename: input.filename, characters: input.content.length, shown: true }),
+  get_objects: getObjects,
+  read_range_image: readRangeImage,
+  list_shapes: listShapes,
+  validate_flowchart: validateFlowchart,
+  get_cell_ranges: getCellRanges,
+  analyze_range: analyzeRange,
+  trace_formula: traceFormula,
+  find_errors: findErrors,
+  check_formula_consistency: checkFormulaConsistency,
+  ...SHARED_TOOLS,
 };
 
 /** Tools that change the workbook; the task pane lists their results as changes. */
@@ -35,24 +49,28 @@ const WRITE_TOOLS: Record<string, Handler> = {
   merge_range: mergeRange,
   sort_range: sortRange,
   filter_range: filterRange,
+  set_cells: setCells,
+  resize_range: resizeRange,
+  conditional_format: conditionalFormat,
+  data_validation: dataValidation,
+  manage_names: manageNames,
+  page_layout: pageLayout,
+  sheet_view: sheetView,
+  modify_chart: modifyChart,
+  modify_table: modifyTable,
+  record_test_results: recordTestResults,
+  execute_office_js: executeScript,
+  insert_image: insertImage,
+  insert_sheets_from_file: insertSheetsFromFile,
+  modify_pivot_table: modifyPivotTable,
+  add_shape: addShape,
+  update_shape: updateShape,
+  delete_shapes: deleteShapes,
+  add_line: addLine,
+  add_connector: addConnector,
 };
 
 const TOOLS: Record<string, Handler> = { ...READ_TOOLS, ...WRITE_TOOLS };
-
-/** What WPS throws is a plain Error: say it was WPS that refused. */
-function toolError(error: unknown) {
-  return toToolError(error instanceof ToolFailure ? error : new ToolFailure("office_error", error instanceof Error ? error.message : String(error)));
-}
-
-async function execute(tool: string, args: unknown): Promise<ToolResult> {
-  const handler = TOOLS[tool];
-  if (!handler) return { ok: false, error: { code: "unknown_tool", message: `unknown tool '${tool}'` } };
-  try {
-    return { ok: true, data: await handler(args as never) };
-  } catch (error) {
-    return { ok: false, error: toolError(error) };
-  }
-}
 
 async function selectRange(target: RangePlace): Promise<void> {
   if (target.sheet) {
@@ -69,7 +87,8 @@ export const wpsExcelHost: HostAdapter = {
   noun: "workbook",
   writeTools: new Set(Object.keys(WRITE_TOOLS)),
   tools: Object.keys(TOOLS),
-  execute,
+  readsLocalFiles: true,
+  execute: wpsToolRunner(TOOLS),
   readName: async () => { try { return String(workbook().Name) || null; } catch { return null; } },
   readSelectionLabel: getSelectionLabel,
   hasSheets: true,

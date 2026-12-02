@@ -41,33 +41,36 @@ export function hasProposalReviewer(): boolean {
   return reviewer !== null;
 }
 
-type Edit = ProposeDocEditsInput["edits"][number];
+export type Edit = ProposeDocEditsInput["edits"][number];
 
-async function dryRun(edits: Edit[]): Promise<{ items: ProposalItem[]; problems: Map<number, string> }> {
+/** What staging an edit needs from the application: how often its text occurs, and writing the wording the person chose. */
+export interface ProposalHost {
+  /** How many places hold each edit's `old_text`, in one pass over the document; a ToolFailure in place of a count says why that text cannot be searched for. */
+  count(edits: Edit[]): Promise<Array<number | ToolFailure>> | Array<number | ToolFailure>;
+  /** Write the accepted edits (index and wording), lowest index first. A text that has gone is reported in `notFound`; any other failure stops the run. */
+  apply(chosen: Array<{ index: number; edit: Edit; text: string }>): Promise<{ applied: number[]; notFound: Array<{ index: number; message: string }>; failure?: { index: number; message: string } }>;
+}
+
+async function dryRun(edits: Edit[], host: ProposalHost): Promise<{ items: ProposalItem[]; problems: Map<number, string> }> {
   const problems = new Map<number, string>();
-  const items = await wordRun(async (context) => {
-    const out: ProposalItem[] = [];
-    for (const [index, edit] of edits.entries()) {
-      const occurrence = edit.occurrence ?? 1;
-      let count = 0;
-      try {
-        count = (await locateText(context, context.document.body, edit.old_text, { matchCase: edit.match_case ?? true })).ranges.length;
-      } catch (error) {
-        if (!(error instanceof ToolFailure)) throw error;
-        problems.set(index, error.message);
-      }
-      out.push({
-        index,
-        oldText: edit.old_text,
-        newText: edit.new_text,
-        ...(edit.reason !== undefined ? { reason: edit.reason } : {}),
-        ...(edit.alternatives?.length ? { alternatives: edit.alternatives } : {}),
-        found: count >= occurrence,
-        ambiguous: count > 1 && occurrence === 1,
-      });
-    }
-    return out;
-  });
+  const items: ProposalItem[] = [];
+  const counts = await host.count(edits);
+  for (const [index, edit] of edits.entries()) {
+    const occurrence = edit.occurrence ?? 1;
+    const found = counts[index];
+    let count = 0;
+    if (found instanceof ToolFailure) problems.set(index, found.message);
+    else count = found ?? 0;
+    items.push({
+      index,
+      oldText: edit.old_text,
+      newText: edit.new_text,
+      ...(edit.reason !== undefined ? { reason: edit.reason } : {}),
+      ...(edit.alternatives?.length ? { alternatives: edit.alternatives } : {}),
+      found: count >= occurrence,
+      ambiguous: count > 1 && occurrence === 1,
+    });
+  }
   return { items, problems };
 }
 
@@ -78,10 +81,15 @@ const brief = (edit: Edit, text: string, index: number) => ({ index, old_text: c
  * one by one in a single Word.run, each re-searching the document so an earlier edit cannot leave a stale position.
  */
 export async function proposeDocEdits(input: ProposeDocEditsInput, signal?: AbortSignal): Promise<unknown> {
+  return stageProposal(input, officeProposalHost, signal);
+}
+
+/** The same staging in any application: the card, the choices and the report are shared; `host` searches and writes. */
+export async function stageProposal(input: ProposeDocEditsInput, host: ProposalHost, signal?: AbortSignal): Promise<unknown> {
   const review = reviewer;
   if (!review) throw new ToolFailure("unsupported", "no review UI is available");
   const edits = input.edits;
-  const { items, problems } = await dryRun(edits);
+  const { items, problems } = await dryRun(edits, host);
   const request: ProposalRequest = { ...(input.title !== undefined ? { title: input.title } : {}), items };
   const response = await review(request, signal);
   const notFound = items.filter((i) => !i.found).map((i) => ({ index: i.index, old_text: clip(i.oldText, 200).text, reason: problems.get(i.index) ?? "old_text was not found in the document" }));
@@ -110,23 +118,11 @@ export async function proposeDocEdits(input: ProposeDocEditsInput, signal?: Abor
   const lateNotFound: Array<{ index: number; old_text: string; reason: string }> = [];
   const state: { failure?: { index: number; message: string } } = {};
   if (chosen.size > 0) {
-    await wordRun(async (context) => {
-      for (const index of [...chosen.keys()].sort((a, b) => a - b)) {
-        const edit = edits[index]!;
-        const text = chosen.get(index)!;
-        try {
-          await replaceText(context, { oldText: edit.old_text, newText: text, matchCase: edit.match_case ?? true, occurrence: edit.occurrence ?? 1, all: false });
-          applied.push(brief(edit, text, index));
-        } catch (error) {
-          if (error instanceof ToolFailure && (error.code === "range_not_found" || error.code === "invalid_arguments")) {
-            lateNotFound.push({ index, old_text: clip(edit.old_text, 200).text, reason: error.message });
-          } else {
-            state.failure = { index, message: error instanceof Error ? error.message : String(error) };
-            break;
-          }
-        }
-      }
-    });
+    const picks = [...chosen.keys()].sort((a, b) => a - b).map((index) => ({ index, edit: edits[index]!, text: chosen.get(index)! }));
+    const outcome = await host.apply(picks);
+    for (const index of outcome.applied) applied.push(brief(edits[index]!, chosen.get(index)!, index));
+    for (const miss of outcome.notFound) lateNotFound.push({ index: miss.index, old_text: clip(edits[miss.index]!.old_text, 200).text, reason: miss.message });
+    if (outcome.failure) state.failure = outcome.failure;
   }
   const allNotFound = [...notFound, ...lateNotFound.filter((n) => !notFound.some((m) => m.index === n.index))];
   return {
@@ -138,3 +134,40 @@ export async function proposeDocEdits(input: ProposeDocEditsInput, signal?: Abor
     ...(state.failure ? { stopped_at: state.failure, note: `Applying stopped at edit ${state.failure.index}: ${state.failure.message}. Later accepted edits were not applied.` } : {}),
   };
 }
+
+/** Word: search with the Word API and write every accepted edit in one `Word.run`, each re-searching so an earlier edit leaves no stale position. */
+const officeProposalHost: ProposalHost = {
+  count: (edits) => wordRun(async (context) => {
+    const counts: Array<number | ToolFailure> = [];
+    for (const edit of edits) {
+      try {
+        counts.push((await locateText(context, context.document.body, edit.old_text, { matchCase: edit.match_case ?? true })).ranges.length);
+      } catch (error) {
+        if (!(error instanceof ToolFailure)) throw error;
+        counts.push(error);
+      }
+    }
+    return counts;
+  }),
+  async apply(chosen) {
+    const applied: number[] = [];
+    const notFound: Array<{ index: number; message: string }> = [];
+    let failure: { index: number; message: string } | undefined;
+    await wordRun(async (context) => {
+      for (const { index, edit, text } of chosen) {
+        try {
+          await replaceText(context, { oldText: edit.old_text, newText: text, matchCase: edit.match_case ?? true, occurrence: edit.occurrence ?? 1, all: false });
+          applied.push(index);
+        } catch (error) {
+          if (error instanceof ToolFailure && (error.code === "range_not_found" || error.code === "invalid_arguments")) {
+            notFound.push({ index, message: error.message });
+          } else {
+            failure = { index, message: error instanceof Error ? error.message : String(error) };
+            break;
+          }
+        }
+      }
+    });
+    return { applied, notFound, ...(failure ? { failure } : {}) };
+  },
+};

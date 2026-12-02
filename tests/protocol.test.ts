@@ -41,6 +41,15 @@ describe("tool input validation", () => {
     expect(parsed.mode).toBe("values");
   });
 
+  it("reads array, object and boolean arguments sent as JSON text", () => {
+    expect(parseToolInput("write_range", { address: "A1", values: "[[1,2],[3,4]]" }).values).toEqual([[1, 2], [3, 4]]);
+    expect(parseToolInput("read_range", { address: "A1", includeFormulas: "true" })).toMatchObject({ address: "A1" });
+    expect(parseToolInput("format_range", { sheet: "Dashboard", address: "A1:B2", format: "{\"bold\":true}" })).toMatchObject({ sheet: { name: "Dashboard" }, format: { bold: true } });
+    expect(parseToolInput("format_range", { sheet: "{\"name\":\"Dashboard\"}", address: "A1", format: { bold: "true" } })).toMatchObject({ sheet: { name: "Dashboard" }, format: { bold: true } });
+    expect(() => parseToolInput("write_range", { address: "A1", values: "not json" })).toThrow();
+    expect(() => parseToolInput("write_range", { address: "A1", values: "{\"a\":1}" })).toThrow();
+  });
+
   it("rejects a malformed address", () => {
     expect(() => parseToolInput("read_range", { address: "1A" })).toThrow();
   });

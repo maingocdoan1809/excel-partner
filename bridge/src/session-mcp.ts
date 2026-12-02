@@ -34,6 +34,7 @@ export function sessionMcpEndpoint(config: BridgeConfig, session: WorkbookSessio
       EXCEL_SESSION_TOKEN: session.sessionToken,
       OFFICE_HOST: session.host,
       ...(session.paneTools ? { EXCEL_PANE_TOOLS: encodePaneTools(session.paneTools) } : {}),
+      ...(session.toolGroups().runtime ? { EXCEL_RUNTIME: session.toolGroups().runtime! } : {}),
       ...(session.enabledMcpServers.size ? { EXCEL_DYNAMIC_TOOLS: "1" } : {}),
       ...(session.capabilities.webSearch ? { EXCEL_WEB_SEARCH: "1" } : {}),
       ...(session.capabilities.playwright ? { EXCEL_PLAYWRIGHT: "1" } : {}),

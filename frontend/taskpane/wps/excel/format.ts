@@ -14,7 +14,7 @@ const OUTER_EDGES = [XL.edgeTop, XL.edgeBottom, XL.edgeLeft, XL.edgeRight];
  * Office.js measures a column in pixels at 96 dpi and WPS in characters of the default font. Excel's own conversion
  * between the two (7 pixels a character, 5 for the padding) keeps the widths the model asks for.
  */
-const pixelsToCharacters = (pixels: number): number => Math.max(0, (pixels - 5) / 7);
+export const pixelsToCharacters = (pixels: number): number => Math.max(0, (pixels - 5) / 7);
 
 function applyBorders(range: WpsObject, mode: "all" | "outline" | "none"): void {
   if (mode === "none") { range.Borders.LineStyle = XL.clearNone; return; }

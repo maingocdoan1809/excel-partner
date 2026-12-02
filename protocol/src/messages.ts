@@ -24,6 +24,8 @@ export const ClientInfoSchema = z.object({
   runtime: RuntimeIdSchema.default("office"),
   /** The tools this pane can execute. Left out: every tool of its host. A pane that implements only part of a host's catalog lists what it has. */
   tools: z.array(z.string().max(64)).max(256).optional(),
+  /** The pane can open a file the bridge wrote on this machine, and write one for the bridge to read (WPS can, the Office.js pane cannot). Pictures and workbooks then travel as files. */
+  localFiles: z.boolean().optional(),
 });
 export type ClientInfo = z.infer<typeof ClientInfoSchema>;
 /** What a pane may send: `host` can be left out and is then Excel. */

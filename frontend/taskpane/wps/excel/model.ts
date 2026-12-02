@@ -4,6 +4,8 @@ import { ToolFailure } from "../../executor/common.js";
 import type { Geometry } from "../../executor/write.js";
 import { wpsApp, type WpsObject } from "../api.js";
 
+export { fromColor, toColor } from "../color.js";
+
 export type { Geometry };
 
 /** The VBA constants WPS Spreadsheets shares with Excel (it does not export them to the page). */
@@ -26,6 +28,20 @@ export function worksheets(): WpsObject[] {
   const all = workbook().Worksheets;
   const list: WpsObject[] = [];
   for (let i = 1; i <= all.Count; i++) list.push(all.Item(i));
+  return list;
+}
+
+/** Some WPS collections are properties and some are methods (`Range.Address` is one): take either. */
+export function collection(owner: WpsObject, name: string): WpsObject {
+  const value = owner[name];
+  return typeof value === "function" ? value.call(owner) : value;
+}
+
+/** The items of a collection of `owner` (`ChartObjects`, `Shapes`, `ListObjects`, ...), 1-based as WPS counts them. */
+export function itemsOf(owner: WpsObject, name: string): WpsObject[] {
+  const items = collection(owner, name);
+  const list: WpsObject[] = [];
+  for (let i = 1; i <= Number(items?.Count ?? 0); i++) list.push(items.Item(i));
   return list;
 }
 
@@ -149,12 +165,6 @@ export function usedRangeOf(sheet: WpsObject): WpsObject | null {
 /** Whole rows that fit one read or write: the executor's cell cap spread over the width. */
 export const rowsPerChunk = (columns: number): number => Math.max(1, Math.floor(EXECUTOR_CAPS.readCells / Math.max(1, columns)));
 
-/** `#RRGGBB` as the number WPS takes for colours (blue, green, red order). */
-export function toColor(hex: string): number {
-  const value = parseInt(hex.replace(/^#/, ""), 16);
-  return ((value & 0xff) << 16) | (value & 0xff00) | (value >> 16);
-}
-
 /**
  * Visit the used range of one sheet (or every visible sheet) in bounded row chunks, optionally limited to `address`, up to the
  * executor's scan cap. `visit` returns true to stop early. Formulas are read only when `formulas` is true. Errors in the values
@@ -164,19 +174,20 @@ export function scanCells(
   target: { sheet?: SheetRef; address?: string },
   options: { formulas?: boolean; errors?: boolean },
   visit: (chunk: ScanChunk) => boolean | void,
-): { scanTruncated: boolean } {
+): { scanTruncated: boolean; sheetsScanned: number } {
   const sheets = target.sheet ? [sheetOf(target.sheet)] : worksheets().filter((sheet) => visibilityOf(sheet) === "Visible");
-  let scanned = 0;
+  let scanned = 0, sheetsScanned = 0;
   for (const sheet of sheets) {
     let area = usedRangeOf(sheet);
     if (area && target.address) {
       try { area = wpsApp().Intersect(area, rangeOf(sheet, target.address)) ?? null; } catch { area = null; }
     }
     if (!area) continue;
+    sheetsScanned++;
     const g = geometryOf(area);
     const perChunk = rowsPerChunk(g.columnCount);
     for (let offset = 0; offset < g.rowCount; offset += perChunk) {
-      if (scanned >= EXECUTOR_CAPS.searchScanCells) return { scanTruncated: true };
+      if (scanned >= EXECUTOR_CAPS.searchScanCells) return { scanTruncated: true, sheetsScanned };
       const rows = Math.min(perChunk, g.rowCount - offset);
       const block = blockOf(sheet, g, offset, rows);
       scanned += rows * g.columnCount;
@@ -184,10 +195,10 @@ export function scanCells(
         sheet: String(sheet.Name), rowIndex: g.rowIndex + offset, columnIndex: g.columnIndex, rows, columns: g.columnCount,
         values: readValues(block, options.errors === true), formulas: options.formulas ? readFormulas(block) : [],
       };
-      if (visit(chunk) === true) return { scanTruncated: false };
+      if (visit(chunk) === true) return { scanTruncated: false, sheetsScanned };
     }
   }
-  return { scanTruncated: false };
+  return { scanTruncated: false, sheetsScanned };
 }
 
 /** Run a change with calculation and redrawing paused, so many small edits are not each followed by a recalculation. */

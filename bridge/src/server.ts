@@ -44,6 +44,7 @@ import { standalonePage, wpsPage } from "./standalone-page.js";
 import { SystemPromptStore } from "./system-prompt.js";
 import { loginSession } from "./test-login.js";
 import { TestScripts } from "./test-scripts.js";
+import { ScratchFiles } from "./scratch-files.js";
 import { TestSessions } from "./test-sessions.js";
 import { TestingAdmin } from "./testing-admin.js";
 import { TurnRunner } from "./turns.js";
@@ -179,6 +180,7 @@ export class Bridge {
       delegations,
     );
     this.gateway.mcpServers = this.mcpServers;
+    this.gateway.scratch = new ScratchFiles(path.join(dataDir, "scratch"));
     this.gateway.policy = policy;
 
     this.providers = options.registry ?? createDefaultRegistry({

@@ -116,7 +116,11 @@ export async function getPptSelection(): Promise<PptSelectionSnapshot> {
 
 /** Small identity read for the composer: "Slide 3", "2 shapes on slide 3: Title 1, Content 2". */
 export async function getPptSelectionLabel(): Promise<{ label: string; title: string }> {
-  const selection = await getPptSelection();
+  return describePptSelection(await getPptSelection());
+}
+
+/** The chip text for a selection (the same in every runtime). */
+export function describePptSelection(selection: PptSelectionSnapshot): { label: string; title: string } {
   const slideFor = (ref: string) => selection.slides.find((slide) => ref.startsWith(`${slide.id}:`));
   if (selection.shapes.length > 0) {
     const names = selection.shapes.map((shape) => shape.name);

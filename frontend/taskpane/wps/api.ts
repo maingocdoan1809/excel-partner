@@ -7,6 +7,11 @@ import type { HostId } from "../../../protocol/src/index.js";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type WpsObject = any;
 
+/** A read WPS may refuse (a property the open file's kind lacks, an object that is gone): the fallback stands in for it. */
+export function attempt<T>(read: () => T, fallback: T): T {
+  try { return read(); } catch { return fallback; }
+}
+
 export function wpsApp(): WpsObject {
   return (globalThis as { Application?: WpsObject }).Application;
 }

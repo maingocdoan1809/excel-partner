@@ -12,8 +12,8 @@ import path from "node:path";
 /** Prefix of the entries this product owns in publish.xml; other add-ins' entries are never touched. */
 const WPS_ADDIN_NAME = "office-partner";
 
-/** The WPS applications the pane can act in (`et` spreadsheets, `wps` writer, `wpp` presentation): spreadsheets so far. */
-export const WPS_TYPES = ["et"];
+/** The WPS applications the pane can act in: `et` spreadsheets, `wps` Writer, `wpp` Presentation. */
+export const WPS_TYPES = ["et", "wps", "wpp"];
 
 const ENTRY = /<jsplugin(?:online)?\b[^>]*\/>/g;
 const OWN_ENTRY = new RegExp(`\\bname="${WPS_ADDIN_NAME}-`);

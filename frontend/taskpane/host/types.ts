@@ -18,6 +18,8 @@ export interface HostAdapter {
   readonly writeTools: ReadonlySet<string>;
   /** The tools `execute` can run. Left out: every tool of the host. Sent to the bridge so the model is offered no more than that. */
   readonly tools?: readonly string[];
+  /** The application opens a file by path and writes one on request, so the bridge hands it pictures and workbooks as files (see `ClientInfo.localFiles`). */
+  readonly readsLocalFiles?: boolean;
   /** Run one tool request in the open file. Arguments were validated by the bridge. */
   execute(tool: string, args: unknown, signal?: AbortSignal): Promise<ToolResult>;
   /** The name the open file has now, or null when the application cannot say. */
