@@ -141,7 +141,7 @@ describe("Copilot native question transport", () => {
     const tools = sdk.config.availableTools.toArray();
     expect(tools).toContain("builtin:ask_user");
     expect(tools).toContain("custom:read_range");
-    for (const name of ["task", "write_agent", "read_agent", "list_agents", "shell"]) expect(tools).toContain(`builtin:${name}`);
+    for (const name of ["task", "write_agent", "read_agent", "list_agents", "bash", "powershell"]) expect(tools).toContain(`builtin:${name}`);
     expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "rm -rf /" })).toEqual({ kind: "reject" });
     expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "oqa next --ws a && rm -rf /" })).toEqual({ kind: "reject" });
     expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "oqa next --ws a --session s" })).toEqual({ kind: "approve-once" });
@@ -161,7 +161,7 @@ describe("Copilot native question transport", () => {
     // Only what this session may offer, with the schema and description the MCP server gave each tool.
     expect(sdk.config.tools.map((tool: any) => tool.name)).toEqual(["read_range", "get_sheets", "get_selection"]);
     expect(sdk.config.tools[0]).toMatchObject({ description: "read_range description", parameters: schema, skipPermission: true, defer: "never" });
-    expect(sdk.config.availableTools.toArray()).toEqual(["builtin:ask_user", "custom:read_range", "custom:get_sheets", "custom:get_selection", "builtin:task", "builtin:write_agent", "builtin:read_agent", "builtin:list_agents", "builtin:shell"]);
+    expect(sdk.config.availableTools.toArray()).toEqual(["builtin:ask_user", "custom:read_range", "custom:get_sheets", "custom:get_selection", "builtin:task", "builtin:write_agent", "builtin:read_agent", "builtin:list_agents", "builtin:bash", "builtin:powershell"]);
   });
   it("offers a client-supplied catalog as listed by the server, and lists it again when a session resumes", async () => {
     ctx.mcp.toolNames = ["read_probe", "get_sheets"];

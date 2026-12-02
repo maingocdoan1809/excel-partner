@@ -1,5 +1,5 @@
-/** Built-in Copilot tools the odoo-test skill needs next to the workbook tools: start, message, read and list sub-agents, and a shell for `oqa`. */
-export const AGENT_BUILTIN_TOOLS = ["task", "write_agent", "read_agent", "list_agents", "shell"] as const;
+/** Built-in Copilot tools the odoo-test skill needs next to the workbook tools: start, message, read and list sub-agents, and the shell (bash, powershell) for `oqa`. */
+export const AGENT_BUILTIN_TOOLS = ["task", "write_agent", "read_agent", "list_agents", "bash", "powershell"] as const;
 
 const OQA = /^\s*(?:"[^"]*(?:python|py)[^"]*"\s+|'[^']*(?:python|py)[^']*'\s+|[^\s;&|<>`$"']*(?:python[\d.]*|py)(?:\.exe)?\s+)?(?:"[^"]*oqa\.py"|'[^']*oqa\.py'|[^\s;&|<>`$]*oqa(?:\.py|\.exe|\.cmd)?)(?:\s|$)/i;
 const CHAINING = /[;&|<>`]|\$\(|\r|\n/;
