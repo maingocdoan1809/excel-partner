@@ -627,6 +627,13 @@ body.login-active .auth-notice { display: none; }
 /* ---- Apple-style layer: shapes, flat surfaces, pill actions --------------------
    Placed last so it refines the component rules above without rewriting them. */
 body { scrollbar-color: var(--blue-300) transparent; }
+/* WPS's Chromium 104 has no scrollbar-color or scrollbar-width and draws the system bar (grey track, arrow buttons). The WebKit pieces give it the same thin, flat bar. */
+::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--blue-300); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-strong, var(--blue-300)); background-clip: content-box; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
 .logo, .hero-mark { filter: none; }
 .composer { background: var(--bg); }
 .composer-card { border-radius: 18px; box-shadow: none; padding: 12px 14px; }
@@ -783,7 +790,7 @@ button.ghost { background: none; color: var(--muted); border: 0; }
 .proposal-actions button[type="submit"] { background: var(--btn); color: var(--on-mint); }
 .proposal-actions button:disabled { opacity: 0.5; }
 
-#panel-history.history-popover { position: fixed; inset: auto; margin: 0; width: min(360px, calc(100vw - 16px)); max-height: min(480px, calc(100dvh - 80px)); padding: 0 12px; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--pop-shadow); background: var(--float); color: var(--text); }
+#panel-history.history-popover { position: fixed; inset: auto; margin: 0; width: min(360px, calc(100vw - 16px)); max-height: min(480px, calc(100vh - 80px)); padding: 0 12px; border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--pop-shadow); background: var(--float); color: var(--text); }
 #panel-history:not(:popover-open) { display: none; }
 #panel-history::backdrop { background: transparent; }
 #panel-history .panel-body { flex: auto; }
@@ -802,10 +809,14 @@ button.ghost { background: none; color: var(--muted); border: 0; }
 /* Compact toolbar and composer popovers. */
 .compact-popover, #panel-skills.compact-popover, #panel-history.compact-popover {
   position: fixed; inset: auto; margin: 0; padding: 10px; max-width: calc(100vw - 24px);
-  max-height: min(480px, 65dvh); overflow-y: auto; border: 1px solid var(--border);
+  max-height: min(480px, 65vh); overflow-y: auto; border: 1px solid var(--border);
   border-radius: 12px; background: var(--float); color: var(--text); box-shadow: var(--pop-shadow);
 }
 .compact-popover:not(:popover-open) { display: none !important; }
+/* No Popover API (WPS's Chromium 104): the rule above is dropped, so hide closed menus by the fallback flag. */
+@supports not selector(:popover-open) {
+  .compact-popover:not([data-floating-open="true"]), #panel-history:not([data-floating-open="true"]) { display: none !important; }
+}
 .compact-popover::backdrop { background: transparent; }
 .compact-popover .panel-head { min-height: 32px !important; padding: 0 2px 8px; margin: 0 0 6px !important; border: 0 !important; }
 .compact-popover .panel-head h2, .compact-popover > h2 { font-size: 13px; font-weight: 600; margin: 0; }
@@ -831,7 +842,7 @@ button.ghost { background: none; color: var(--muted); border: 0; }
 #composer-tools-popover .settings-toggle input { margin: 0; flex-shrink: 0; }
 #composer-tools-popover p { margin: 6px 0 14px; }
 #composer-tools-popover .settings-footnote { display: block; font-size: 10px; color: var(--muted); padding-top: 8px; border-top: 1px solid var(--border); }
-.files-popover { position: fixed; right: auto; width: min(340px, calc(100vw - 16px)); max-height: min(360px, 65dvh); overflow-y: auto; background: var(--float); box-shadow: var(--pop-shadow); }
+.files-popover { position: fixed; right: auto; width: min(340px, calc(100vw - 16px)); max-height: min(360px, 65vh); overflow-y: auto; background: var(--float); box-shadow: var(--pop-shadow); }
 .files-title { font-size: 12px; padding: 9px 12px; }
 .files-row { font-size: 12px; padding: 8px 6px; gap: 6px; }
 .files-hint { font-size: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }

@@ -16,6 +16,12 @@ export interface StoredTool {
   result?: string;
   state: "running" | "ok" | "error";
   error: string | null;
+  /** The provider's id for this call; set on a sub-agent and on the calls it made, so the tree can be rebuilt. */
+  id?: string;
+  /** The `id` of the sub-agent that made this call. */
+  parentId?: string;
+  /** This call is a sub-agent; its `result` is what it reported. */
+  agent?: boolean;
 }
 
 export interface StoredMessage {

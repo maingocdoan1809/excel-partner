@@ -1,4 +1,4 @@
-import type { HostId } from "../../protocol/src/index.js";
+import type { HostId, RuntimeId } from "../../protocol/src/index.js";
 import { READ, WRITE } from "./schema-helpers.js";
 import type { JsonSchema, ToolDefinition } from "./tool-definitions.js";
 
@@ -81,9 +81,30 @@ const OVERRIDES: Partial<Record<HostId, Record<string, Pick<ToolDefinition, "tit
   },
 };
 
-/** The definition as `host` should see it. Excel and any tool without an override are returned unchanged. */
-export function definitionForHost(host: HostId, tool: ToolDefinition): ToolDefinition {
-  const override = OVERRIDES[host]?.[tool.name];
+type Override = Pick<ToolDefinition, "title" | "description" | "annotations"> & { code?: string };
+
+/** What a WPS script is given in each application. */
+const WPS_SCRIPT_SCOPE: Record<HostId, { names: string; example: string; where: string }> = {
+  excel: { names: "`Application`, `workbook` (Application.ActiveWorkbook) and `sheet` (Application.ActiveSheet)", example: "sheet.Range(\"A1\").Value2 = 5", where: "the workbook" },
+  word: { names: "`Application`, `document` (Application.ActiveDocument) and `selection` (Application.Selection)", example: "document.Paragraphs.Item(1).Range.Text", where: "the document" },
+  powerpoint: { names: "`Application`, `presentation` (Application.ActivePresentation) and `slide` (the slide in view, or null)", example: "slide.Shapes.Item(1).Name", where: "the presentation" },
+};
+
+/** Tools the two runtimes run differently, described for the one in use. WPS has no Office.js, so its escape hatch takes WPS's own object model. */
+const RUNTIME_OVERRIDES: Partial<Record<RuntimeId, Record<string, (host: HostId) => Override>>> = {
+  wps: {
+    execute_office_js: (host) => ({
+      title: "Run WPS script (advanced)", annotations: WRITE,
+      description: `WRITE, ADVANCED. Run JavaScript against WPS Office's own object model (the VBA-like \`Application\`) in ${WPS_SCRIPT_SCOPE[host].where} for anything the other tools cannot do. ` +
+        "This is WPS, not Office.js: there is no `context`, `sync` or `load`; calls run at once and return plain values. Use only as a last resort: the code can change or delete anything. Disabled unless the user enabled it.",
+      code: `Body of an async function with ${WPS_SCRIPT_SCOPE[host].names} in scope. \`return\` a JSON-serialisable value. Methods are called as in VBA (\`${WPS_SCRIPT_SCOPE[host].example}\`); a property that is a method in VBA (\`Range.Address()\`) is a method here too.`,
+    }),
+  },
+};
+
+/** The definition as `host` should see it in `runtime`. Office.js Excel and any tool without an override are returned unchanged. */
+export function definitionForHost(host: HostId, tool: ToolDefinition, runtime?: RuntimeId): ToolDefinition {
+  const override = RUNTIME_OVERRIDES[runtime ?? "office"]?.[tool.name]?.(host) ?? OVERRIDES[host]?.[tool.name];
   if (!override) return tool;
   const { code, ...text } = override;
   const properties = tool.inputSchema.properties;

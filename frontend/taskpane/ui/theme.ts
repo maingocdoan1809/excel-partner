@@ -1,3 +1,4 @@
+import { activeRuntime } from "../host/runtime.js";
 import { resolveTheme, type ThemePreference } from "./theme-mode.js";
 const THEME_KEY = "excelPartner.theme";
 
@@ -10,9 +11,7 @@ export function setupTheme(select: HTMLSelectElement): void {
   const system = window.matchMedia("(prefers-color-scheme: dark)");
   select.value = preference;
   const apply = () => {
-    let hostTheme: Office.OfficeTheme | undefined;
-    try { hostTheme = Office.context.officeTheme; } catch {}
-    document.documentElement.dataset.theme = resolveTheme(preference, hostTheme, system.matches);
+    document.documentElement.dataset.theme = resolveTheme(preference, activeRuntime().theme(), system.matches);
   };
   select.addEventListener("change", () => {
     preference = select.value === "light" || select.value === "dark" ? select.value : "auto";

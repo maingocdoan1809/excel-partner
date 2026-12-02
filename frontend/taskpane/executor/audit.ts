@@ -94,43 +94,48 @@ interface ErrorCell {
   formula: string | null;
 }
 
-export async function findErrors(input: FindErrorsInput): Promise<unknown> {
-  return runExcel(async (context) => {
-    const errors: ErrorCell[] = [];
-    const byType: Record<string, number> = {};
-    let total = 0;
+/** How a runtime hands the cells it holds to an audit: the audits below are the same in every host. */
+export type Scan = (visit: (chunk: ScanChunk) => void) => Promise<ScanResult> | ScanResult;
 
-    const { sheetsScanned, scanTruncated } = await scanCells(context, input, (chunk) => {
-      for (let r = 0; r < chunk.rows; r++) {
-        for (let c = 0; c < chunk.columns; c++) {
-          const value = chunk.values[r]?.[c];
-          if (!isErrorValue(value)) continue;
-          total++;
-          byType[value] = (byType[value] ?? 0) + 1;
-          if (errors.length < input.limit) {
-            const formula = String(chunk.formulas[r]?.[c] ?? "");
-            errors.push({
-              sheet: chunk.sheet,
-              address: cellAddress(chunk.rowIndex + r, chunk.columnIndex + c),
-              error: value,
-              formula: formula.startsWith("=") ? formula : null,
-            });
-          }
+export async function findErrors(input: FindErrorsInput): Promise<unknown> {
+  return runExcel((context) => auditErrors(input, (visit) => scanCells(context, input, visit)));
+}
+
+export async function auditErrors(input: FindErrorsInput, scan: Scan): Promise<unknown> {
+  const errors: ErrorCell[] = [];
+  const byType: Record<string, number> = {};
+  let total = 0;
+
+  const { sheetsScanned, scanTruncated } = await scan((chunk) => {
+    for (let r = 0; r < chunk.rows; r++) {
+      for (let c = 0; c < chunk.columns; c++) {
+        const value = chunk.values[r]?.[c];
+        if (!isErrorValue(value)) continue;
+        total++;
+        byType[value] = (byType[value] ?? 0) + 1;
+        if (errors.length < input.limit) {
+          const formula = String(chunk.formulas[r]?.[c] ?? "");
+          errors.push({
+            sheet: chunk.sheet,
+            address: cellAddress(chunk.rowIndex + r, chunk.columnIndex + c),
+            error: value,
+            formula: formula.startsWith("=") ? formula : null,
+          });
         }
       }
-    });
-
-    return {
-      errors,
-      totalFound: total,
-      returned: errors.length,
-      hasMore: total > errors.length,
-      byType,
-      sheetsScanned,
-      scanTruncated,
-      note: total === 0 && !scanTruncated ? "No error values found." : undefined,
-    };
+    }
   });
+
+  return {
+    errors,
+    totalFound: total,
+    returned: errors.length,
+    hasMore: total > errors.length,
+    byType,
+    sheetsScanned,
+    scanTruncated,
+    note: total === 0 && !scanTruncated ? "No error values found." : undefined,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -188,81 +193,83 @@ const DOMINANT_SHARE = 0.6;
 const MIN_FORMULAS = 3;
 
 export async function checkFormulaConsistency(input: CheckFormulaConsistencyInput): Promise<unknown> {
-  return runExcel(async (context) => {
-    const lines = new Map<string, { sheet: string; cells: LineCell[] }>();
+  return runExcel((context) => auditConsistency(input, (visit) => scanCells(context, input, visit)));
+}
 
-    const { sheetsScanned, scanTruncated } = await scanCells(context, input, (chunk) => {
-      for (let r = 0; r < chunk.rows; r++) {
-        for (let c = 0; c < chunk.columns; c++) {
-          const row = chunk.rowIndex + r;
-          const col = chunk.columnIndex + c;
-          const raw = String(chunk.formulas[r]?.[c] ?? "");
-          const value = chunk.values[r]?.[c];
-          const isFormula = raw.startsWith("=");
-          const isNumber = !isFormula && typeof value === "number";
-          if (!isFormula && !isNumber) continue;
-          const key = `${chunk.sheet}\u0000${input.direction === "columns" ? col : row}`;
-          let line = lines.get(key);
-          if (!line) lines.set(key, (line = { sheet: chunk.sheet, cells: [] }));
-          line.cells.push({ row, col, formula: isFormula ? raw : null, number: isNumber ? (value as number) : null });
-        }
+export async function auditConsistency(input: CheckFormulaConsistencyInput, scan: Scan): Promise<unknown> {
+  const lines = new Map<string, { sheet: string; cells: LineCell[] }>();
+
+  const { sheetsScanned, scanTruncated } = await scan((chunk) => {
+    for (let r = 0; r < chunk.rows; r++) {
+      for (let c = 0; c < chunk.columns; c++) {
+        const row = chunk.rowIndex + r;
+        const col = chunk.columnIndex + c;
+        const raw = String(chunk.formulas[r]?.[c] ?? "");
+        const value = chunk.values[r]?.[c];
+        const isFormula = raw.startsWith("=");
+        const isNumber = !isFormula && typeof value === "number";
+        if (!isFormula && !isNumber) continue;
+        const key = `${chunk.sheet}\u0000${input.direction === "columns" ? col : row}`;
+        let line = lines.get(key);
+        if (!line) lines.set(key, (line = { sheet: chunk.sheet, cells: [] }));
+        line.cells.push({ row, col, formula: isFormula ? raw : null, number: isNumber ? (value as number) : null });
+      }
+    }
+  });
+
+  const issues: ConsistencyIssue[] = [];
+  let linesChecked = 0;
+
+  for (const { sheet, cells } of lines.values()) {
+    const formulaCells = cells.filter((cell) => cell.formula !== null);
+    if (formulaCells.length < MIN_FORMULAS) continue;
+
+    const groups = new Map<string, LineCell[]>();
+    for (const cell of formulaCells) {
+      const pattern = relativePattern(cell.formula!, cell.row, cell.col);
+      const group = groups.get(pattern);
+      if (group) group.push(cell);
+      else groups.set(pattern, [cell]);
+    }
+    const dominant = [...groups.values()].sort((a, b) => b.length - a.length)[0]!;
+    if (dominant.length / formulaCells.length < DOMINANT_SHARE) continue;
+    linesChecked++;
+
+    const example = dominant[0]!;
+    const expected = { address: cellAddress(example.row, example.col), formula: example.formula! };
+    const ordered = [...cells].sort((a, b) => a.row - b.row || a.col - b.col);
+    const first = ordered.findIndex((cell) => cell.formula !== null);
+    const last = ordered.length - 1 - [...ordered].reverse().findIndex((cell) => cell.formula !== null);
+
+    ordered.forEach((cell, index) => {
+      const address = cellAddress(cell.row, cell.col);
+      if (cell.formula !== null) {
+        if (dominant.includes(cell)) return;
+        const atEdge = index === first || index === last;
+        if (atEdge && SUMMARY_FORMULA.test(cell.formula)) return; // a total at either end is normal
+        issues.push({ sheet, address, kind: "different_formula", formula: cell.formula, expected });
+      } else if (index > first && index < last) {
+        issues.push({ sheet, address, kind: "hardcoded_value", value: cell.number, expected });
       }
     });
+  }
 
-    const issues: ConsistencyIssue[] = [];
-    let linesChecked = 0;
+  const byKind: Record<string, number> = {};
+  for (const issue of issues) byKind[issue.kind] = (byKind[issue.kind] ?? 0) + 1;
 
-    for (const { sheet, cells } of lines.values()) {
-      const formulaCells = cells.filter((cell) => cell.formula !== null);
-      if (formulaCells.length < MIN_FORMULAS) continue;
-
-      const groups = new Map<string, LineCell[]>();
-      for (const cell of formulaCells) {
-        const pattern = relativePattern(cell.formula!, cell.row, cell.col);
-        const group = groups.get(pattern);
-        if (group) group.push(cell);
-        else groups.set(pattern, [cell]);
-      }
-      const dominant = [...groups.values()].sort((a, b) => b.length - a.length)[0]!;
-      if (dominant.length / formulaCells.length < DOMINANT_SHARE) continue;
-      linesChecked++;
-
-      const example = dominant[0]!;
-      const expected = { address: cellAddress(example.row, example.col), formula: example.formula! };
-      const ordered = [...cells].sort((a, b) => a.row - b.row || a.col - b.col);
-      const first = ordered.findIndex((cell) => cell.formula !== null);
-      const last = ordered.length - 1 - [...ordered].reverse().findIndex((cell) => cell.formula !== null);
-
-      ordered.forEach((cell, index) => {
-        const address = cellAddress(cell.row, cell.col);
-        if (cell.formula !== null) {
-          if (dominant.includes(cell)) return;
-          const atEdge = index === first || index === last;
-          if (atEdge && SUMMARY_FORMULA.test(cell.formula)) return; // a total at either end is normal
-          issues.push({ sheet, address, kind: "different_formula", formula: cell.formula, expected });
-        } else if (index > first && index < last) {
-          issues.push({ sheet, address, kind: "hardcoded_value", value: cell.number, expected });
-        }
-      });
-    }
-
-    const byKind: Record<string, number> = {};
-    for (const issue of issues) byKind[issue.kind] = (byKind[issue.kind] ?? 0) + 1;
-
-    return {
-      issues: issues.slice(0, input.limit),
-      totalIssues: issues.length,
-      returned: Math.min(issues.length, input.limit),
-      hasMore: issues.length > input.limit,
-      byKind,
-      direction: input.direction,
-      linesChecked,
-      sheetsScanned,
-      scanTruncated,
-      note:
-        issues.length === 0 && !scanTruncated
-          ? `No inconsistencies found in ${linesChecked} ${input.direction === "columns" ? "column" : "row"}(s) with a repeated formula pattern.`
-          : "Review each item: a different formula or constant can be intentional (totals, overrides, inputs).",
-    };
-  });
+  return {
+    issues: issues.slice(0, input.limit),
+    totalIssues: issues.length,
+    returned: Math.min(issues.length, input.limit),
+    hasMore: issues.length > input.limit,
+    byKind,
+    direction: input.direction,
+    linesChecked,
+    sheetsScanned,
+    scanTruncated,
+    note:
+      issues.length === 0 && !scanTruncated
+        ? `No inconsistencies found in ${linesChecked} ${input.direction === "columns" ? "column" : "row"}(s) with a repeated formula pattern.`
+        : "Review each item: a different formula or constant can be intentional (totals, overrides, inputs).",
+  };
 }

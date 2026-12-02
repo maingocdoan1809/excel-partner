@@ -20,25 +20,24 @@ export interface FormulaReport {
   messages?: string[];
 }
 
+type FormulaBlock = { formulas: unknown[][]; values: unknown[][] };
+
 /**
- * Re-read a just-written block and report what its formulas evaluated to, so the model can catch
- * `#REF!` / `#NAME?` without another call. Never fails the write: a failed read-back is reported
- * as a message instead.
+ * Report what the formulas of a just-written block evaluated to, so the model can catch `#REF!` / `#NAME?` without another
+ * call. `read` returns the formulas and values of the first `rows` rows of the block, each host in its own way. Never fails
+ * the write: a failed read-back is reported as a message instead.
  */
-export async function reportFormulaResults(
-  context: Excel.RequestContext,
-  sheet: Excel.Worksheet,
+export async function summariseFormulas(
   geometry: Geometry,
-  extraMessages: string[] = [],
+  extraMessages: string[],
+  read: (rows: number) => FormulaBlock | Promise<FormulaBlock>,
 ): Promise<FormulaReport> {
   const messages = [...extraMessages];
   const formulaResults: Record<string, number | string> = {};
   try {
     const columns = Math.max(1, geometry.columnCount);
     const rows = Math.min(geometry.rowCount, Math.max(1, Math.floor(VERIFY_CELL_LIMIT / columns)));
-    const block = sheet.getRangeByIndexes(geometry.rowIndex, geometry.columnIndex, rows, geometry.columnCount);
-    block.load("formulas,values");
-    await context.sync();
+    const block = await read(rows);
 
     const errors: string[] = [];
     let listed = 0;
@@ -67,6 +66,21 @@ export async function reportFormulaResults(
     ...(Object.keys(formulaResults).length > 0 ? { formulaResults } : {}),
     ...(messages.length > 0 ? { messages } : {}),
   };
+}
+
+/** `summariseFormulas` for a block of an Excel sheet. */
+export function reportFormulaResults(
+  context: Excel.RequestContext,
+  sheet: Excel.Worksheet,
+  geometry: Geometry,
+  extraMessages: string[] = [],
+): Promise<FormulaReport> {
+  return summariseFormulas(geometry, extraMessages, async (rows) => {
+    const block = sheet.getRangeByIndexes(geometry.rowIndex, geometry.columnIndex, rows, geometry.columnCount);
+    block.load("formulas,values");
+    await context.sync();
+    return { formulas: block.formulas, values: block.values };
+  });
 }
 
 /** Zero-based position and size of a range, as loaded from Office.js. */

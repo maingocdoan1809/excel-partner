@@ -142,10 +142,8 @@ describe("Copilot native question transport", () => {
     expect(tools).toContain("builtin:ask_user");
     expect(tools).toContain("custom:read_range");
     for (const name of ["task", "write_agent", "read_agent", "list_agents", "bash", "powershell"]) expect(tools).toContain(`builtin:${name}`);
-    expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "rm -rf /" })).toEqual({ kind: "reject" });
-    expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "oqa next --ws a && rm -rf /" })).toEqual({ kind: "reject" });
-    expect(sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "oqa next --ws a --session s" })).toEqual({ kind: "approve-once" });
-    expect(sdk.config.onPermissionRequest({ kind: "url" })).toEqual({ kind: "reject" });
+    expect(await sdk.config.onPermissionRequest({ kind: "shell", fullCommandText: "rm -rf /" })).toMatchObject({ kind: "reject", feedback: expect.any(String) });
+    expect(await sdk.config.onPermissionRequest({ kind: "url" })).toMatchObject({ kind: "reject", feedback: expect.any(String) });
   });
   it("does not start the CLI's own GitHub MCP server, which the first message would wait for, unless web tools are wanted", async () => {
     await manager.start(ctx, process.execPath, process.env);

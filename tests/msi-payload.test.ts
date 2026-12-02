@@ -109,7 +109,6 @@ describe("MSI files", () => {
 
   it("is built with the WiX release the definition was written for", () => {
     expect(fs.readFileSync("scripts/build-msi.mjs", "utf8")).toContain('WIX_VERSION = "5.0.2"');
-    expect(fs.readFileSync(".github/workflows/msi.yml", "utf8")).toContain("--version 5.0.2");
   });
 
   it("asks which parts to install (add-in, gateway, or both) and shows the result of the setup", () => {

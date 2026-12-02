@@ -122,11 +122,17 @@ export function inspectFlowchartGeometry(shapes: ShapeInfo[]) {
 }
 
 export async function validateFlowchart(input: ValidateFlowchartInput): Promise<unknown> {
-  const result = await listShapes({ sheet: input.sheet, offset: 0, limit: input.maxShapes ?? 1000 }) as {
-    sheet: string; count: number; hasMore: boolean; nextOffset: number | null;
-    readWarnings: unknown[]; textReadComplete: boolean;
-    shapes: ShapeInfo[]; validation: { complete: boolean; issues: unknown[] };
-  };
+  return flowchartReport(await listShapes({ sheet: input.sheet, offset: 0, limit: input.maxShapes ?? 1000 }) as FlowchartListing);
+}
+
+/** What `list_shapes` returned for a sheet: the host-independent input of the flowchart check. */
+export interface FlowchartListing {
+  sheet: string; count: number; hasMore: boolean; nextOffset: number | null;
+  readWarnings: unknown[]; textReadComplete: boolean;
+  shapes: ShapeInfo[]; validation: { complete: boolean; issues: unknown[] };
+}
+
+export function flowchartReport(result: FlowchartListing): unknown {
   const geometry = inspectFlowchartGeometry(result.shapes);
   return {
     sheet: result.sheet,

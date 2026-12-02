@@ -1,7 +1,5 @@
-import { activeHost, initHost } from "../host/index.js";
-import { recoverCalculationMode } from "../executor/bulk.js";
+import { activeHost, activeRuntime, initHost } from "../host/index.js";
 import { applyHostBranding } from "../ui/host-branding.js";
-import { HOST_BASELINE, isSupported } from "../host/requirements.js";
 import { showToast } from "../ui/toast.js";
 import { setupTheme } from "../ui/theme.js";
 import { byId } from "../ui/dom.js";
@@ -26,12 +24,12 @@ export function boot(host: string): void {
   if (!["Excel", "Word", "PowerPoint"].includes(host)) return;
   initHost(host);
   // A previous pane that stopped mid-write may have left calculation on manual.
-  if (activeHost().id === "excel") void recoverCalculationMode().catch(() => undefined);
+  void activeHost().recover?.().catch(() => undefined);
   applyHostBranding();
   {
     // The manifest only asks for what every host has; what this host needs is checked here, so an old Office says so.
-    const [set, version] = HOST_BASELINE[activeHost().id];
-    if (!isSupported([set, version])) window.setTimeout(() => showToast(`Office Partner needs ${set} ${version} in ${activeHost().app}, which this version of Office does not have. Update Office to use it.`), 0);
+    const missing = activeRuntime().baselineProblem(activeHost().id);
+    if (missing) window.setTimeout(() => showToast(`Office Partner needs ${missing} in ${activeHost().app}, which this version does not have. Update ${activeHost().app} to use it.`), 0);
   }
 
   app.client = createBridgeClient();

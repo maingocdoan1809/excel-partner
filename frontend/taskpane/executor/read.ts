@@ -260,7 +260,7 @@ interface Match {
   formula?: string;
 }
 
-function buildMatcher(input: SearchDataInput): (text: string) => boolean {
+export function buildMatcher(input: SearchDataInput): (text: string) => boolean {
   if (input.useRegex) {
     let pattern: RegExp;
     try {

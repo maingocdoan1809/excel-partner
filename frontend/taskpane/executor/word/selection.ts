@@ -78,22 +78,23 @@ export async function getWordSelection(): Promise<WordSelectionSnapshot> {
   });
 }
 
-/** Short text for the selection chip and a longer one for its tooltip. */
+/** Short text for the selection chip and a longer one for its tooltip, from what the selection holds (the same in every runtime). */
+export function describeWordSelection(core: { text: string; style: string | undefined; paragraphs: number }): { label: string; title: string } {
+  const style = core.style;
+  if (core.text.length === 0) {
+    return { label: style ? `Cursor in ${style}` : "Cursor", title: style ? `Cursor in a paragraph styled “${style}”` : "Cursor (no text selected)" };
+  }
+  const flat = normalizeNewlines(core.text).replace(/\s+/g, " ").trim();
+  const shortText = flat.length > 40 ? `${flat.slice(0, 40)}…` : flat;
+  const count = core.paragraphs > 1 ? ` · ${core.paragraphs} paragraphs` : "";
+  return {
+    label: `“${shortText}”${count}`,
+    title: `${clip(flat, 300).text}\n${core.text.length} characters · ${core.paragraphs} paragraph${core.paragraphs === 1 ? "" : "s"}${style ? ` · ${style}` : ""}`,
+  };
+}
+
 export async function getWordSelectionLabel(): Promise<{ label: string; title: string }> {
-  return wordRun(async (context) => {
-    const { core } = await readCore(context, false);
-    const style = core.style;
-    if (core.text.length === 0) {
-      return { label: style ? `Cursor in ${style}` : "Cursor", title: style ? `Cursor in a paragraph styled “${style}”` : "Cursor (no text selected)" };
-    }
-    const flat = normalizeNewlines(core.text).replace(/\s+/g, " ").trim();
-    const shortText = flat.length > 40 ? `${flat.slice(0, 40)}…` : flat;
-    const count = core.paragraphs > 1 ? ` · ${core.paragraphs} paragraphs` : "";
-    return {
-      label: `“${shortText}”${count}`,
-      title: `${clip(flat, 300).text}\n${core.text.length} characters · ${core.paragraphs} paragraph${core.paragraphs === 1 ? "" : "s"}${style ? ` · ${style}` : ""}`,
-    };
-  });
+  return wordRun(async (context) => describeWordSelection((await readCore(context, false)).core));
 }
 
 /** File name from the document URL. Word has no reliable name API, so a saved-as or renamed file is not noticed. */

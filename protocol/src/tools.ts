@@ -21,12 +21,17 @@ export const RangeRefSchema = z
     "must be an A1 range, a column range like D:D or a row range like 3:3",
   );
 
-export const SheetRefSchema = z.object({
+/** A bare sheet name is read as `{ name }`: models often send `"Sheet1"` where the schema says `{ name: "Sheet1" }`. The advertised JSON schema stays the object. */
+export const SheetRefSchema = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  if (value.trimStart().startsWith("{")) { try { return JSON.parse(value); } catch { /* a sheet name that starts with a brace */ } }
+  return { name: value };
+}, z.object({
   /** Sheet display name. Mutually exclusive with `sheetId` in practice. */
   name: z.string().min(1).max(255).optional(),
   /** Sheet id from Office.js; survives renames. */
   id: z.string().min(1).max(255).optional(),
-});
+}));
 export type SheetRef = z.infer<typeof SheetRefSchema>;
 
 const AlignmentSchema = z.enum(["Left", "Center", "Right", "Justify", "General"]);

@@ -5,15 +5,15 @@ import type { StoredMessage, StoredTool } from "../ui/sessions.js";
 import { renderReceivedMessage } from "../ui/received-message.js";
 import { leadingCommand } from "../ui/slash.js";
 import { renderMarkdown } from "../ui/markdown.js";
-import { renderToolCard, toolChevron } from "../ui/tool-view.js";
+import { addToolChild, renderToolCard, renderToolCards, toolChevron } from "../ui/tool-view.js";
 import { renderArtifactCard } from "../ui/artifact.js";
 import { showToast } from "../ui/toast.js";
 import { randomId } from "../bridge-client.js";
 import { fileMentionRanges } from "../ui/file-mentions.js";
-import { follow, preview, thinking } from "./services.js";
+import { agentDock, follow, preview, thinking } from "./services.js";
 import { els } from "../ui/elements.js";
 import { schedulePersist } from "./chats.js";
-import { type PendingPrompt, app, pendingPrompts } from "./state.js";
+import { type PendingPrompt, app, liveTools, pendingPrompts } from "./state.js";
 import { submit } from "./turn.js";
 
 // Tools the bridge answers by itself reach the pane only as provider events, never as a tool request, so they must keep
@@ -75,7 +75,7 @@ export function renderMessage(container: HTMLElement, message: StoredMessage): H
       summary.append(label, chevron);
       const list = document.createElement("div");
       list.className = "tool-list";
-      for (const tool of message.tools ?? []) list.append(renderToolCard(tool));
+      list.append(...renderToolCards(message.tools ?? []));
       group.append(summary, list);
       element = group;
       break;
@@ -100,7 +100,9 @@ export function appendTurnTool(tool: StoredTool): HTMLElement {
   app.liveToolGroup.message.tools!.push(tool);
   app.liveToolGroup.element.querySelector("summary > span")!.textContent = toolGroupLabel(app.liveToolGroup.message.tools!.length);
   const card = renderToolCard(tool);
-  app.liveToolGroup.element.querySelector(".tool-list")!.append(card);
+  const parent = tool.parentId ? liveTools.get(tool.parentId)?.card : undefined;
+  if (parent) addToolChild(parent, card); else app.liveToolGroup.element.querySelector(".tool-list")!.append(card);
+  agentDock.render(app.currentRequestId, app.liveToolGroup.message.tools!);
   schedulePersist();
   return card;
 }

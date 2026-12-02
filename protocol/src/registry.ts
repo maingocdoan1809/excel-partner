@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RuntimeId } from "./host.js";
 import { PptToolInputSchemas } from "./tools-ppt.js";
 import { WordToolInputSchemas } from "./tools-word.js";
 import {
@@ -192,6 +193,10 @@ export interface ToolGroups {
   webSearch?: boolean; playwright?: boolean; connectedFiles?: boolean;
   /** Set by the bridge from its `toolSchemas` setting: most tools carry a summary only and `get_tool_definition` gives the schema. */
   lazySchemas?: boolean;
+  /** What the pane can execute (its `clientInfo.tools`). Absent: everything the host has. Tools the bridge answers itself are never filtered. */
+  paneTools?: readonly string[];
+  /** The runtime the pane runs in, when it is not Office.js: a tool the two runtimes run differently is described for the one in use. */
+  runtime?: RuntimeId;
 }
 
 /** The groups a provider's MCP process was started with (the bridge passes them as environment variables). */
@@ -199,12 +204,30 @@ export function toolGroupsFromEnv(env: Record<string, string | undefined>): Tool
   return {
     webSearch: env.EXCEL_WEB_SEARCH === "1", playwright: env.EXCEL_PLAYWRIGHT === "1", connectedFiles: env.EXCEL_CONNECTED_FILES === "1",
     lazySchemas: env.EXCEL_TOOL_SCHEMAS === "lazy",
+    ...(env.EXCEL_RUNTIME === "wps" ? { runtime: "wps" as const } : {}),
+    ...paneToolsFromEnv(env),
   };
+}
+
+/** `EXCEL_PANE_TOOLS` is a JSON list, so an empty list (a pane with no tools) is told apart from the variable being absent (no limit). */
+export function encodePaneTools(tools: readonly string[]): string {
+  return JSON.stringify(tools);
+}
+
+function paneToolsFromEnv(env: Record<string, string | undefined>): Pick<ToolGroups, "paneTools"> {
+  if (env.EXCEL_PANE_TOOLS === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(env.EXCEL_PANE_TOOLS);
+    return Array.isArray(parsed) && parsed.every((name) => typeof name === "string") ? { paneTools: parsed as string[] } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Whether the tool is offered given the groups that are on. */
 export function toolInGroups(name: string, groups: ToolGroups): boolean {
   if (name === "get_tool_definition") return groups.lazySchemas === true;
+  if (groups.paneTools && !(SERVER_TOOLS as readonly string[]).includes(name) && !groups.paneTools.includes(name)) return false;
   if ((BROWSER_TOOLS as readonly string[]).includes(name) || (WEB_TESTING_TOOLS as readonly string[]).includes(name)) return groups.playwright === true;
   if ((CONNECTED_FILE_TOOLS as readonly string[]).includes(name)) return groups.connectedFiles === true;
   return true;
@@ -227,5 +250,50 @@ export function isKnownToolName(name: string): name is ToolName {
 
 /** Parse and validate tool arguments, returning a typed result or a Zod error. */
 export function parseToolInput<T extends ToolName>(tool: T, args: unknown): z.infer<(typeof ToolInputSchemas)[T]> {
-  return (ToolInputSchemas[tool] as z.ZodTypeAny).parse(args ?? {}) as z.infer<(typeof ToolInputSchemas)[T]>;
+  const schema = ToolInputSchemas[tool] as z.ZodTypeAny;
+  let input: unknown = args ?? {};
+  // Some provider CLIs hand over array/object/boolean/number arguments as JSON text when the advertised schema is open
+  // (lazy tool lists). Where the schema wanted a non-string and got a string, read the text as JSON and validate again.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const result = schema.safeParse(input);
+    if (result.success) return result.data as z.infer<(typeof ToolInputSchemas)[T]>;
+    const fixed = decodeStringifiedArguments(input, result.error.issues);
+    if (!fixed) throw result.error;
+    input = fixed;
+  }
+  return schema.parse(input) as z.infer<(typeof ToolInputSchemas)[T]>;
+}
+
+function decodeStringifiedArguments(input: unknown, issues: readonly z.ZodIssue[]): unknown | null {
+  const box = { value: structuredClone(input) as unknown };
+  const root = box.value;
+  let changed = false;
+  for (const issue of issues) {
+    if (issue.code !== "invalid_type" || issue.received !== "string") continue;
+    if (issue.path.length === 0) { // the whole argument object arrived as text
+      const decoded = typeof box.value === "string" ? decodeText(box.value.trim(), issue.expected) : undefined;
+      if (decoded !== undefined) return decoded;
+      continue;
+    }
+    let holder: unknown = root;
+    for (const key of issue.path.slice(0, -1)) holder = (holder as Record<string | number, unknown> | undefined)?.[key];
+    const last = issue.path[issue.path.length - 1];
+    if (last === undefined || holder === null || typeof holder !== "object") continue;
+    const slot = holder as Record<string | number, unknown>;
+    const text = slot[last];
+    if (typeof text !== "string") continue;
+    const decoded = decodeText(text.trim(), issue.expected);
+    if (decoded !== undefined) { slot[last] = decoded; changed = true; }
+  }
+  return changed ? root : null;
+}
+
+function decodeText(text: string, expected: string): unknown {
+  if (expected === "boolean") return text === "true" ? true : text === "false" ? false : undefined;
+  if (expected === "number" || expected === "integer") return text !== "" && Number.isFinite(Number(text)) ? Number(text) : undefined;
+  if (expected !== "array" && expected !== "object") return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return expected === "array" ? (Array.isArray(value) ? value : undefined) : value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+  } catch { return undefined; }
 }

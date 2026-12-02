@@ -1,6 +1,6 @@
 {
   "name": "office-partner",
-  "version": "0.1.29",
+  "version": "0.1.30",
   "description": "Excel Partner (Office Partner): local Word, Excel and PowerPoint desktop AI add-in with Claude Code, GitHub Copilot CLI, Codex CLI and OpenCode CLI providers.",
   "type": "module",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "frontend/assets/",
     "frontend/dist/",
     "frontend/manifest.xml",
+    "frontend/wps/",
     "frontend/taskpane/index.html",
     "frontend/taskpane/styles.css",
     "frontend/taskpane/workspace.css",

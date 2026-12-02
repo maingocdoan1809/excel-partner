@@ -13,8 +13,8 @@ export function applyHostBranding(): void {
   // Static wording in index.html names Excel; say the application this pane is really in.
   for (const el of document.querySelectorAll<HTMLElement>(".host-app")) el.textContent = host.app;
   for (const el of document.querySelectorAll<HTMLElement>("[data-host-label]")) el.textContent = (el.dataset.hostLabel ?? "").replace("{app}", host.app);
-  if (!host.hasSheets) {
-    // The testing tools work from a workbook only. Connected files work from every Office app.
+  if (!host.supportsTesting) {
+    // The testing tools work from an Excel workbook only. Connected files work from every Office app.
     byId("menu-testing").hidden = true;
   }
   if (host.id === "word") {

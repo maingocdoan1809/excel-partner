@@ -25,11 +25,23 @@ window.Office = {
 };
 </script>`;
 
+/**
+ * The task pane for WPS Office. WPS has its own object model and no Office.js, so the page loads without it and the pane
+ * finds it is in WPS from the `Application` object WPS gives the page (see host/runtime.ts).
+ */
+export function wpsPage(html: string): string {
+  return withScript(html, "");
+}
+
+/** `html` with office.js replaced by `replacement`; refuses a page that no longer loads office.js the expected way. */
+function withScript(html: string, replacement: string): string {
+  if (!html.includes(OFFICE_SCRIPT)) throw new Error("frontend/taskpane/index.html no longer loads office.js in the expected way");
+  return html.replace(OFFICE_SCRIPT, replacement);
+}
+
 /** `html` is `frontend/taskpane/index.html`. Its relative links keep pointing at the add-in folder through <base>. */
 export function standalonePage(html: string): string {
-  if (!html.includes(OFFICE_SCRIPT)) throw new Error("frontend/taskpane/index.html no longer loads office.js in the expected way");
-  return html
+  return withScript(html, STAND_IN)
     .replace("<head>", '<head>\n    <base href="/addin/taskpane/" />')
-    .replace(OFFICE_SCRIPT, STAND_IN)
     .replace("<title>Excel Partner</title>", "<title>Excel Partner (browser)</title>");
 }

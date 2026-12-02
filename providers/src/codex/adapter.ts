@@ -27,6 +27,11 @@ interface CodexSession {
   threadId: string;
   title?: string;
   baselinePending?: boolean;
+  /** Sub-agents are threads of their own: which spawn call started each (by thread id), and which of those calls reported an end. */
+  agentThreads: Map<string, string>;
+  finishedAgents: Set<string>;
+  /** What each sub-agent last said, by thread id. */
+  agentReports: Map<string, string>;
   tokenTotals?: import("../../../protocol/src/index.js").TokenUsage;
   /** Sink for the turn currently running, if any. */
   active: { queue: AsyncQueue<ProviderEvent>; requestId: string; turnId: string | null; interrupting: boolean; tokenBaseline?: import("../../../protocol/src/index.js").TokenUsage; usageUnavailable?: boolean;
@@ -185,7 +190,7 @@ export class CodexAdapter extends BaseCliAdapter {
 
       if (ctx.resumeSessionId && started.thread.id !== ctx.resumeSessionId) throw new Error("Codex returned a different thread while resuming");
       const baseline = ctx.resumeSessionId ? await codexTokenBaseline(started.thread.path) : undefined;
-      session = { peer, threadId: started.thread.id, title: nativeTitle(started.thread.name), model: ctx.model ?? started.model, active: null, questions: new Map(),
+      session = { peer, threadId: started.thread.id, title: nativeTitle(started.thread.name), model: ctx.model ?? started.model, active: null, questions: new Map(), agentThreads: new Map(), finishedAgents: new Set(), agentReports: new Map(),
         tokenTotals: baseline, baselinePending: Boolean(ctx.resumeSessionId && !baseline) };
       this.sessions.set(providerSessionId, session);
       peer.onExit(() => {
@@ -393,9 +398,65 @@ export class CodexAdapter extends BaseCliAdapter {
     }
   }
 
+  /** What a sub-agent's thread does is shown under the call that spawned it; its text and reasoning stay hidden. */
+  private onSubAgentNotification(session: CodexSession, method: string, params: Record<string, any>): void {
+    const thread = String(params.threadId);
+    const parent = session.agentThreads.get(thread);
+    const active = session.active;
+    if (!parent || !active || (method !== "item/started" && method !== "item/completed")) return;
+    // What the agent last said is what it reports when it ends.
+    if (method === "item/completed" && params.item?.type === "agentMessage" && params.item.text) session.agentReports.set(thread, String(params.item.text));
+    for (const event of this.itemEvents(session, active.requestId, method === "item/started" ? "started" : "completed", params.item, parent)) active.queue.push(event);
+  }
+
+  /** The tool calls of one thread item. `parentCallId` is the sub-agent whose thread the item belongs to. */
+  private itemEvents(session: CodexSession, requestId: string, phase: "started" | "completed", item: Record<string, any> | undefined, parentCallId?: string): ProviderEvent[] {
+    const parent = parentCallId ? { parentCallId } : {};
+    switch (item?.type) {
+      case "mcpToolCall":
+        if (phase === "started") return [{ type: "tool_started", requestId, callId: item.id, tool: item.tool, args: item.arguments, ...parent }];
+        {
+          const toolError = item.error?.message ?? (item.result?.isError ? toolErrorText(item.result) : null);
+          return [{ type: "tool_finished", requestId, callId: item.id, tool: item.tool, ok: item.status === "completed" && !toolError,
+            error: item.status === "failed" || toolError ? (toolError ?? "tool call failed") : null }];
+        }
+      case "webSearch":
+        return phase === "started"
+          ? [{ type: "tool_started", requestId, callId: item.id, tool: "web_search", args: { query: item.query, action: item.action }, ...parent }]
+          : [{ type: "tool_finished", requestId, callId: item.id, tool: "web_search", ok: true, error: null }];
+      case "collabAgentToolCall": {
+        // Waiting for, messaging or closing an agent: ordinary calls.
+        const tool = String(item.tool).replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+        return phase === "started"
+          ? [{ type: "tool_started", requestId, callId: item.id, tool, args: { prompt: item.prompt ?? undefined }, ...parent }]
+          : [{ type: "tool_finished", requestId, callId: item.id, tool, ok: item.status === "completed", error: item.status === "completed" ? null : `${tool} ${item.status}` }];
+      }
+      case "subAgentActivity": return this.agentEvents(session, requestId, phase, item, parent);
+      default: return [];
+    }
+  }
+
+  /** A sub-agent is a thread of its own: it starts one card, and the activity that says it completed or was interrupted ends it. */
+  private agentEvents(session: CodexSession, requestId: string, phase: "started" | "completed", item: Record<string, any>, parent: { parentCallId?: string }): ProviderEvent[] {
+    const thread = String(item.agentThreadId);
+    if (item.kind === "started") {
+      if (phase !== "started" || session.agentThreads.has(thread)) return [];
+      session.agentThreads.set(thread, item.id);
+      return [{ type: "tool_started", requestId, callId: item.id, tool: "spawn_agent", kind: "agent", ...parent,
+        args: { description: String(item.agentPath ?? "").split("/").filter(Boolean).pop() ?? undefined, model: item.model ?? undefined } }];
+    }
+    const callId = session.agentThreads.get(thread);
+    if (phase !== "completed" || !callId || (item.kind !== "completed" && item.kind !== "interrupted") || session.finishedAgents.has(callId)) return [];
+    session.finishedAgents.add(callId);
+    const report = session.agentReports.get(thread);
+    return item.kind === "completed"
+      ? [{ type: "tool_finished", requestId, callId, tool: "spawn_agent", ok: true, error: null, ...(report ? { summary: report.slice(0, 2000) } : {}) }]
+      : [{ type: "tool_finished", requestId, callId, tool: "spawn_agent", ok: false, error: "Stopped" }];
+  }
+
   private onNotification(session: CodexSession, method: string, raw: unknown): void {
     const params = (raw ?? {}) as Record<string, any>;
-    if (params.threadId !== session.threadId) return;
+    if (params.threadId !== session.threadId) { this.onSubAgentNotification(session, method, params); return; }
     if (method === "serverRequest/resolved") {
       session.questions.get(params.requestId)?.abort();
       return;
@@ -464,34 +525,18 @@ export class CodexAdapter extends BaseCliAdapter {
         queue.push({ type: "thinking_delta", requestId, text });
         break;
       }
-      case "item/started": {
-        const item = params.item;
-        if (item?.type === "mcpToolCall") {
-          queue.push({ type: "tool_started", requestId, callId: item.id, tool: item.tool, args: item.arguments });
-        } else if (item?.type === "webSearch") {
-          queue.push({ type: "tool_started", requestId, callId: item.id, tool: "web_search", args: { query: item.query, action: item.action } });
-        }
+      case "item/started":
+        for (const event of this.itemEvents(session, requestId, "started", params.item)) queue.push(event);
         break;
-      }
       case "item/completed": {
         const item = params.item;
         if (item?.type === "agentMessage") {
           queue.push({ type: "message_completed", requestId, text: String(item.text ?? "") });
-        } else if (item?.type === "mcpToolCall") {
-          const toolError = item.error?.message ?? (item.result?.isError ? toolErrorText(item.result) : null);
-          queue.push({
-            type: "tool_finished",
-            requestId,
-            callId: item.id,
-            tool: item.tool,
-            ok: item.status === "completed" && !toolError,
-            error: item.status === "failed" || toolError ? (toolError ?? "tool call failed") : null,
-          });
-        } else if (item?.type === "webSearch") {
-          queue.push({ type: "tool_finished", requestId, callId: item.id, tool: "web_search", ok: true, error: null });
         } else if (item?.type === "commandExecution" || item?.type === "fileChange") {
           // The sandbox is read-only and approvals are denied; surface the attempt.
           this.runtime.logger.warn("codex attempted a non-Excel action", { type: item.type });
+        } else {
+          for (const event of this.itemEvents(session, requestId, "completed", item)) queue.push(event);
         }
         break;
       }

@@ -18,7 +18,7 @@ export function describableTools(host: HostId, allowOfficeJs: boolean, capabilit
 
 function catalogOf(host: HostId, allowOfficeJs: boolean, capabilities: ToolGroups, stubs: boolean) {
   const exposed = new Set(exposedToolNamesForHost(host, allowOfficeJs, capabilities));
-  return ALL_TOOL_DEFINITIONS.filter(tool => exposed.has(tool.name)).map(tool => definitionForHost(host, tool))
+  return ALL_TOOL_DEFINITIONS.filter(tool => exposed.has(tool.name)).map(tool => definitionForHost(host, tool, capabilities.runtime))
     .map(tool => stubs ? stubOf(tool) : tool).map(tool => ({
       name: tool.name, description: tool.description, inputSchema: tool.inputSchema as Record<string, unknown>, annotations: tool.annotations,
     }));

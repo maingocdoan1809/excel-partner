@@ -74,6 +74,10 @@ export const ProviderEventSchema = z.discriminatedUnion("type", [
     callId: z.string(),
     tool: z.string(),
     args: z.unknown(),
+    /** The call that runs this one (a sub-agent's tool call names the agent's own call). Absent for the main agent. */
+    parentCallId: z.string().optional(),
+    /** This call is a sub-agent: the calls that name it as their parent are its work. */
+    kind: z.literal("agent").optional(),
   }),
   z.object({
     type: z.literal("tool_finished"),
@@ -82,6 +86,8 @@ export const ProviderEventSchema = z.discriminatedUnion("type", [
     tool: z.string(),
     ok: z.boolean(),
     error: z.string().nullable(),
+    /** What a sub-agent (`kind: "agent"`) reported when it finished, shortened. */
+    summary: z.string().max(2000).optional(),
   }),
   z.object({
     type: z.literal("turn_finished"),

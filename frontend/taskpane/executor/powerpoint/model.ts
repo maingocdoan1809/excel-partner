@@ -132,7 +132,7 @@ export async function loadShapeInfos(
 const TITLE_PLACEHOLDERS = new Set(["Title", "CenterTitle", "VerticalTitle"]);
 
 /** The shape that is most likely the slide's title: a title placeholder, else a shape named like one. */
-export function findTitleShape(infos: ShapeInfo[]): ShapeInfo | undefined {
+export function findTitleShape<T extends Pick<ShapeInfo, "placeholder" | "type" | "name">>(infos: T[]): T | undefined {
   return (
     infos.find((info) => info.placeholder && TITLE_PLACEHOLDERS.has(info.placeholder)) ??
     infos.find((info) => info.type === "Placeholder" && /(^|\b)(title|ctr ?title|center title|tiêu đề|タイトル|titel|titre|título)/i.test(info.name))
@@ -150,7 +150,7 @@ export async function readSlideTitle(context: PowerPoint.RequestContext, infos: 
 }
 
 /** The fields the model sees for a shape. */
-export function publicShape(slideId: string, info: ShapeInfo, extra: Record<string, unknown> = {}): Record<string, unknown> {
+export function publicShape(slideId: string, info: Omit<ShapeInfo, "shape">, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const name = info.name.length > 200 ? `${info.name.slice(0, 200)}...` : info.name;
   const out: Record<string, unknown> = { ref: `${slideId}:${info.id}`, id: info.id, name, type: info.type, z: info.z };
   if (info.placeholder) out.placeholder = info.placeholder;

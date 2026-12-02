@@ -110,7 +110,7 @@ try {
   const removed = prune(path.join(target, "node_modules"));
   console.log(`    ${removed.paths} paths, ${(removed.bytes / 1048576).toFixed(1)} MB`);
 
-  for (const required of ["dist/bridge/src/index.js", "frontend/manifest.xml", "frontend/dist/taskpane.js", "scripts/package-windows.ps1", "bin/office-partner.mjs", "bin/runtime-manifest.json", "npm-shrinkwrap.json"]) {
+  for (const required of ["dist/bridge/src/index.js", "frontend/manifest.xml", "frontend/wps/ribbon.xml", "frontend/dist/taskpane.js", "scripts/package-windows.ps1", "bin/office-partner.mjs", "bin/runtime-manifest.json", "npm-shrinkwrap.json"]) {
     if (!fs.existsSync(path.join(target, required))) throw new Error(`The payload is missing ${required}.`);
   }
   if (!process.argv.includes("--no-smoke")) {

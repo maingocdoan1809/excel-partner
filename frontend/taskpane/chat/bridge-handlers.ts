@@ -11,7 +11,7 @@ import { loadSession, restoreDocumentChat } from "./chats.js";
 import { publishWorkbookName, readWorkbookName, refreshSheetNames } from "./workbook.js";
 import { submit } from "./turn.js";
 import { prepareRuntime } from "./prepare.js";
-import { app } from "./state.js";
+import { app, takeDocToolParent } from "./state.js";
 import { applyAutoApprovePolicy } from "./composer.js";
 
 export function createBridgeClient(): BridgeClient {
@@ -105,8 +105,11 @@ export function createBridgeClient(): BridgeClient {
         }
         return;
       }
-      if (context.requestId === app.currentRequestId && app.session === app.requestSession) appendTurnTool({ name: tool, args: summarize(args), input: formatToolValue(args),
-        result: formatToolValue(result), state: result.ok ? "ok" : "error", error: result.ok ? null : result.error.message });
+      if (context.requestId === app.currentRequestId && app.session === app.requestSession) {
+        const parentId = takeDocToolParent(tool);
+        appendTurnTool({ name: tool, args: summarize(args), input: formatToolValue(args),
+          result: formatToolValue(result), state: result.ok ? "ok" : "error", error: result.ok ? null : result.error.message, ...(parentId ? { parentId } : {}) });
+      }
       recordChange(tool, args, result, context);
       if (result.ok && ["add_shape", "add_connector", "add_line", "update_shape", "delete_shapes", "execute_office_js", "manage_sheet", "insert_sheets_from_file"].includes(tool)) {
         app.selectionChip?.refresh();

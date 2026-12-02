@@ -24,7 +24,7 @@ import {
   type UserInputRequest,
   type UserInputResponse,
 } from "../../protocol/src/index.js";
-import { activeHost, detectHost } from "./host/index.js";
+import { activeHost, activeRuntime, detectHost } from "./host/index.js";
 import { approvalDetail, authorizeSkillScript, describeSiteKnowledgeApproval, describeTestBrowserApproval, executeWithPermission, type PermissionMode, type SiteKnowledgeApproval, type TestBrowserApproval } from "./permissions.js";
 import { DEFAULT_PROVIDER } from "../../protocol/src/providers.js";
 import type { LoginAccount, LoginChoice, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
@@ -144,14 +144,19 @@ export class BridgeClient {
 
     this.ws.onopen = () => {
       this.reconnectAttempt = 0;
+      const runtime = activeRuntime();
+      const { tools, readsLocalFiles } = activeHost();
       this.send({
         type: "hello",
         protocolVersion: PROTOCOL_VERSION,
         workbookConnectionId: this.workbookConnectionId,
         clientInfo: {
           host: detectHost(),
-          platform: Office.context?.platform ? String(Office.context.platform) : null,
-          locale: Office.context?.displayLanguage ?? null,
+          runtime: runtime.id,
+          platform: runtime.platform,
+          locale: runtime.locale,
+          ...(tools ? { tools: [...tools] } : {}),
+          ...(readsLocalFiles ? { localFiles: true } : {}),
           ...((window as { __EXCEL_PARTNER_STANDALONE__?: boolean }).__EXCEL_PARTNER_STANDALONE__ ? { standalone: true } : {}),
         },
       });
@@ -553,7 +558,7 @@ export class BridgeClient {
       ? { ok: true as const, data: { approved: auto || await this.askPermission("Allow external MCP tool?", "This tool can access external services or local files.", "Allow", message.timeoutMs, JSON.stringify(message.args, null, 2)) } }
       : message.tool === "__authorize_provider_tool"
       ? { ok: true as const, data: { approved: auto || await this.askPermission(
-        "Allow OpenCode tool?", "OpenCode requests permission to run this tool on your computer.", "Allow tool", message.timeoutMs,
+        "Allow tool?", "The assistant requests permission to run this on your computer.", "Allow tool", message.timeoutMs,
         JSON.stringify(message.args, null, 2).slice(0, 8000)) } }
       : message.tool === "__authorize_skill_edit"
       ? { ok: true as const, data: { approved: auto || await this.askPermission("Update installed skill?",

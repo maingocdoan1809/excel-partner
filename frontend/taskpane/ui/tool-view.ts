@@ -41,7 +41,17 @@ function toolIcon(tool: StoredTool): SVGSVGElement {
     : svg([circle, "m6.5 10 2.2 2.2 4.8-5"]);
 }
 
-function toolLabel(tool: StoredTool): string {
+/** What a sub-agent was asked to do, from the short description its tool call carries. */
+function agentTask(tool: StoredTool): string {
+  try {
+    const input = JSON.parse(tool.input || "{}");
+    for (const key of ["description", "prompt", "task"]) if (typeof input[key] === "string" && input[key].trim()) return input[key].trim().split("\n")[0]!.slice(0, 120);
+  } catch {}
+  return "";
+}
+
+export function toolLabel(tool: StoredTool): string {
+  if (tool.agent) return `Agent: ${agentTask(tool) || tool.name}`;
   // Use the tool's supplied purpose when present; never infer it from code.
   if (tool.name === "execute_office_js" && tool.input) {
     try { const input = JSON.parse(tool.input); if (typeof input.explanation === "string" && input.explanation.trim()) return input.explanation.trim().slice(0, 160); } catch {}
@@ -114,6 +124,25 @@ function jsonCode(text: string): HTMLElement {
   return code;
 }
 
+/** Cards for a list of tools, with each call placed inside the sub-agent that made it. Returns the top-level cards. */
+export function renderToolCards(tools: readonly StoredTool[]): HTMLElement[] {
+  const cards = new Map<string, HTMLElement>();
+  const top: HTMLElement[] = [];
+  for (const tool of tools) {
+    const card = renderToolCard(tool);
+    if (tool.id) cards.set(tool.id, card);
+    const parent = tool.parentId ? cards.get(tool.parentId) : undefined;
+    if (parent) addToolChild(parent, card); else top.push(card);
+  }
+  return top;
+}
+
+/** Put a call's card inside its sub-agent's card and refresh the agent's count. */
+export function addToolChild(parent: HTMLElement, child: HTMLElement): void {
+  parent.querySelector(":scope > .tool-call-children")?.append(child);
+  parent.dispatchEvent(new CustomEvent("tool-children"));
+}
+
 export function renderToolCard(tool: StoredTool): HTMLDetailsElement {
   const card = document.createElement("details");
   card.className = "tool-call";
@@ -130,6 +159,12 @@ export function renderToolCard(tool: StoredTool): HTMLDetailsElement {
   summary.append(icon, name, state, chevron);
   const body = document.createElement("div"); body.className = "tool-call-body";
   card.append(summary, body);
+  if (tool.agent) {
+    card.classList.add("tool-agent");
+    const children = document.createElement("div"); children.className = "tool-call-children";
+    card.append(children);
+    card.addEventListener("tool-children", () => paintTool(card, tool));
+  }
   paintTool(card, tool);
   return card;
 }
@@ -137,7 +172,10 @@ export function renderToolCard(tool: StoredTool): HTMLDetailsElement {
 export function paintTool(card: HTMLElement, tool: StoredTool): void {
   card.dataset.state = tool.state;
   card.querySelector(".tool-call-icon")!.replaceChildren(toolIcon(tool));
-  card.querySelector(".tool-call-state")!.textContent = tool.state === "running" ? "Running…" : tool.state === "error" ? "Failed" : "";
+  card.querySelector(".tool-call-name")!.textContent = toolLabel(tool);
+  const calls = tool.agent ? card.querySelector(":scope > .tool-call-children")?.children.length ?? 0 : 0;
+  const count = calls ? ` · ${calls} tool${calls === 1 ? "" : "s"}` : "";
+  card.querySelector(".tool-call-state")!.textContent = (tool.state === "running" ? "Running…" : tool.state === "error" ? "Failed" : "") + count;
   const body = card.querySelector(".tool-call-body")!;
   body.replaceChildren();
   // A result that holds a picture shows the picture, and its other fields as text.

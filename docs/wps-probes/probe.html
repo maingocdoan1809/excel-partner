@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Office Partner (WPS) API probe</title>
+    <style>body { font: 13px/1.5 "Segoe UI", sans-serif; margin: 12px; } pre { white-space: pre-wrap; }</style>
+  </head>
+  <body>
+    <h1 style="font-size:15px">WPS API probe</h1>
+    <pre id="out">running...</pre>
+    <script>
+      // ?set=2 or ?set=3 runs that round; the first round is the default.
+      var script = document.createElement("script");
+      var set = (/[?&]set=(\d)/.exec(location.search) || [])[1];
+      script.src = set === "3" ? "probe3.js" : set === "2" ? "probe2.js" : "probe.js";
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

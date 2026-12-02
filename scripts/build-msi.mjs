@@ -15,7 +15,14 @@ const outDir = path.resolve(arg("--payload", path.join(root, "release", "msi", a
 const info = JSON.parse(fs.readFileSync(path.join(outDir, "payload-info.json"), "utf8"));
 if (info.arch !== arch) throw new Error(`The payload in ${outDir} is for ${info.arch}, not ${arch}.`);
 
-const version = spawnSync("wix", ["--version"], { encoding: "utf8" });
+/**
+ * How WiX is started: `wix` by default. A machine whose Application Control policy blocks the tool's own wix.exe can start it through the
+ * .NET host instead, which is how every dotnet tool runs: `WIX_COMMAND="dotnet wix"`.
+ */
+const [wixProgram, ...wixPrefix] = (process.env.WIX_COMMAND ?? "wix").split(" ").filter(Boolean);
+const wix = (wixArgs, options) => spawnSync(wixProgram, [...wixPrefix, ...wixArgs], options);
+
+const version = wix(["--version"], { encoding: "utf8" });
 if (version.error || version.status !== 0) throw new Error(`The WiX CLI was not found. Install it: dotnet tool install --global wix --version ${WIX_VERSION}`);
 if (!version.stdout.trim().startsWith(WIX_VERSION)) throw new Error(`WiX ${version.stdout.trim()} is installed; this installer is built with ${WIX_VERSION} (dotnet tool update --global wix --version ${WIX_VERSION}).`);
 
@@ -39,6 +46,6 @@ const args = ["build", "-arch", arch, "-ext", "WixToolset.Util.wixext", "-ext", 
   "-d", `LicenseRtf=${path.join(root, "installer", "msi", "license.rtf")}`,
   "-loc", path.join(root, "installer", "msi", "OfficePartner.en-us.wxl"),
   "-o", msi, path.join(root, "installer", "msi", "OfficePartner.wxs")];
-const result = spawnSync("wix", args, { stdio: "inherit" });
+const result = wix(args, { stdio: "inherit" });
 if (result.error || result.status !== 0) throw new Error("wix build failed.");
 console.log(`\n${msi}  ${(fs.statSync(msi).size / 1048576).toFixed(1)} MB`);

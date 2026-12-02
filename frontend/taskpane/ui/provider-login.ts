@@ -1,4 +1,5 @@
 import type { BridgeClient } from "../bridge-client.js";
+import { activeRuntime } from "../host/runtime.js";
 import { confirmAction } from "./confirm-action.js";
 import type { ProviderId } from "../../../protocol/src/index.js";
 import type { ProviderLoginKind } from "../../../protocol/src/providers.js";
@@ -286,7 +287,7 @@ export function setupProviderLogin(options: {
     event.preventDefault();
     const href = browser.getAttribute("href");
     if (!href || !safeLink(href)) return;
-    Office.context.ui.openBrowserWindow(href);
+    activeRuntime().openBrowserWindow(href);
   });
 
   return {

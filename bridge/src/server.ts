@@ -40,10 +40,11 @@ import { SiteKnowledge } from "./site-knowledge.js";
 import { UserSkills } from "./skill-upload.js";
 import { OdooTest } from "./odoo-test.js";
 import { SkillStore } from "./skills.js";
-import { standalonePage } from "./standalone-page.js";
+import { standalonePage, wpsPage } from "./standalone-page.js";
 import { SystemPromptStore } from "./system-prompt.js";
 import { loginSession } from "./test-login.js";
 import { TestScripts } from "./test-scripts.js";
+import { ScratchFiles } from "./scratch-files.js";
 import { TestSessions } from "./test-sessions.js";
 import { TestingAdmin } from "./testing-admin.js";
 import { TurnRunner } from "./turns.js";
@@ -179,6 +180,7 @@ export class Bridge {
       delegations,
     );
     this.gateway.mcpServers = this.mcpServers;
+    this.gateway.scratch = new ScratchFiles(path.join(dataDir, "scratch"));
     this.gateway.policy = policy;
 
     this.providers = options.registry ?? createDefaultRegistry({
@@ -378,7 +380,7 @@ export class Bridge {
       const session = connectedSession(this.sessions, req);
       if (!session) return sendJson(res, 401, { error: "unauthorized" });
       const external = await this.discoverMcp(session);
-      return sendJson(res, 200, { tools: [...officeToolCatalog(session.host, this.config.allowOfficeJs, session.capabilities), ...[...external.values()].map(tool => tool.definition)] });
+      return sendJson(res, 200, { tools: [...officeToolCatalog(session.host, this.config.allowOfficeJs, session.toolGroups()), ...[...external.values()].map(tool => tool.definition)] });
     }
     if (method === "POST" && url.pathname === "/internal/tool") return this.handleInternalTool(req, res);
 
@@ -409,7 +411,12 @@ export class Bridge {
     if (url.pathname === "/session/provider-logout") return providers.logout(req, res);
     if (url.pathname === "/session/provider-option") return providers.option(req, res);
 
-    if (method === "GET" && url.pathname.startsWith("/addin/")) return this.serveAddin(url.pathname, res);
+    // Development only: the WPS probe pages (docs/wps-probes) report what they saw, so it can be read from the log.
+    if (method === "POST" && url.pathname === "/addin/wps-report" && process.env.BRIDGE_DEV === "1") {
+      return void readBody(req, 16_384).then((text) => { this.logger.info("wps pane report", { text }); sendJson(res, 200, { ok: true }); }, () => sendJson(res, 400, { error: "bad_body" }));
+    }
+
+    if (method === "GET" && url.pathname.startsWith("/addin/")) return this.serveAddin(url.pathname, url.searchParams.get("runtime"), res);
 
     return sendJson(res, 404, { error: "not_found" });
   }
@@ -431,7 +438,7 @@ export class Bridge {
    * Serve the task pane assets over the same HTTPS origin as the bridge so a
    * single localhost certificate covers both the UI and the API.
    */
-  private serveAddin(pathname: string, res: http.ServerResponse): void {
+  private serveAddin(pathname: string, runtime: string | null, res: http.ServerResponse): void {
     if (pathname === "/addin/build-id") return sendJson(res, 200, { id: this.addinBuildId() });
 
     const root = path.join(PROJECT_ROOT, "frontend");
@@ -452,7 +459,7 @@ export class Bridge {
     if (pathname === "/addin/taskpane/index.html") {
       const html = readFileSync(filePath, "utf8").replace("__ADDIN_BUILD_ID__", this.addinBuildId());
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(html);
+      res.end(runtime === "wps" ? wpsPage(html) : html);
       return;
     }
 

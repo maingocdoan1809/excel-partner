@@ -102,3 +102,18 @@ describe("the folders depend on each other in one direction only", () => {
     expect(found).toEqual([]);
   });
 });
+
+describe("the task pane keeps each runtime behind its own folder", () => {
+  const files = sources("frontend/taskpane").map((file) => file.split(path.sep).join("/"));
+  const outside = (...folders: string[]) => files.filter((file) => !folders.some((folder) => file.startsWith(`frontend/taskpane/${folder}`)));
+  const offenders = (list: string[], pattern: RegExp) => list.filter((file) => pattern.test(fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")));
+
+  it("calls Office.js only from the executors and the Office host files", () => {
+    // Office.onReady and friends live in host/office-runtime.ts; everything else asks the HostRuntime or the HostAdapter.
+    expect(offenders(outside("executor/", "host/"), /(?:Office\.(?:context|onReady|EventType|AsyncResultStatus|HostType|PlatformType)|(?:Excel|Word|PowerPoint)\.run)/)).toEqual([]);
+  });
+
+  it("names WPS's object model only under wps/", () => {
+    expect(offenders(outside("wps/"), /\.(?:ActiveWorkbook|ActiveSheet|ActiveDocument|ActivePresentation|Worksheets|ApiEvent|PluginStorage)|wpsApp\(/)).toEqual([]);
+  });
+});

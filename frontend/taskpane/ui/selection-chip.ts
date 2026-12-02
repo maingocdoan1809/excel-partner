@@ -1,6 +1,5 @@
 import { noteUserActivity } from "../executor/bulk.js";
-import { watchShapeSelectionEvents } from "../executor/selection-events.js";
-import { activeHost } from "../host/index.js";
+import { activeHost, activeRuntime } from "../host/index.js";
 import { monitorSelection } from "./selection.js";
 
 /**
@@ -33,16 +32,16 @@ export function setupSelectionChip(chip: HTMLElement): { refresh(): void } {
     selectionTimer = window.setTimeout(() => monitor.refresh(), 80);
   };
   // Shape selection events exist only for Excel; Word and PowerPoint rely on DocumentSelectionChanged, focus and the send-time read.
-  const events = activeHost().hasSheets ? watchShapeSelectionEvents({
+  const events = activeHost().watchShapeSelection?.({
     onActivated: value => {
       window.clearTimeout(selectionTimer);
       monitor.show(value);
     },
     onSelection: selectionChanged,
     onError: error => { console.warn("Shape selection event registration failed", error); },
-  }) : { refresh: async () => undefined, stop: async () => undefined };
+  }) ?? { refresh: async () => undefined, stop: async () => undefined };
   const refresh = () => { if (closing) return; monitor.refresh(); void events.refresh(); };
-  Office.context.document.addHandlerAsync(Office.EventType.DocumentSelectionChanged, selectionChanged);
+  activeRuntime().onSelectionChanged(selectionChanged);
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") refresh();

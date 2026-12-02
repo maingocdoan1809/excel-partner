@@ -12,6 +12,29 @@ const AsyncFunction = Object.getPrototypeOf(async function () {
 
 type SyncContext = { sync(): Promise<void> };
 
+/** The model's code as an async function of the named values; code that does not compile is reported as bad arguments. */
+export function compileCode(parameters: string[], code: string): (...values: unknown[]) => Promise<unknown> {
+  try {
+    return new AsyncFunction(...parameters, code);
+  } catch (error) {
+    throw new ToolFailure("invalid_arguments", `the code does not compile: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** What the code returned, checked to be plain JSON and small enough to send back to the model. */
+export function jsonResult(returned: unknown): unknown {
+  let json: string;
+  try {
+    json = JSON.stringify(returned);
+  } catch {
+    throw new ToolFailure("invalid_arguments", "the returned value is not JSON-serialisable; return plain objects, numbers or strings");
+  }
+  if (json.length > MAX_RESULT_CHARS) {
+    throw new ToolFailure("size_limit_exceeded", `the result is ${json.length} characters (limit ${MAX_RESULT_CHARS}); return less data`);
+  }
+  return JSON.parse(json) as unknown;
+}
+
 function hostRunner(host: HostId): (batch: (context: SyncContext) => Promise<unknown>) => Promise<unknown> {
   const available = host === "word" ? typeof Word !== "undefined" : host === "powerpoint" ? typeof PowerPoint !== "undefined" : typeof Excel !== "undefined";
   if (!available) throw new ToolFailure("unsupported", `${namespaceOf(host)} is not available in this task pane`);
@@ -37,12 +60,7 @@ function hostNamespace(host: HostId): unknown {
 export async function executeOfficeJs(input: ExecuteOfficeJsInput, host: HostId = "excel"): Promise<unknown> {
   // The code sees `context`, the host's namespace under its own name (Excel, Word or PowerPoint) and `Office`.
   const namespace = host === "word" ? "Word" : host === "powerpoint" ? "PowerPoint" : "Excel";
-  let fn: (...values: unknown[]) => Promise<unknown>;
-  try {
-    fn = new AsyncFunction("context", namespace, "Office", "partner", input.code);
-  } catch (error) {
-    throw new ToolFailure("invalid_arguments", `the code does not compile: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const fn = compileCode(["context", namespace, "Office", "partner"], input.code);
 
   const runner = hostRunner(host);
   const background = host === "excel" ? backgroundExcel() : null;
@@ -54,15 +72,6 @@ export async function executeOfficeJs(input: ExecuteOfficeJsInput, host: HostId 
       note: "Updated in the background without moving the user's selection or freezing the screen. Use explicit sheet/range references; return cell links for the user to navigate.",
     } : {};
     if (returned === undefined) return { result: null, ...navigation };
-    let json: string;
-    try {
-      json = JSON.stringify(returned);
-    } catch {
-      throw new ToolFailure("invalid_arguments", "the returned value is not JSON-serialisable; return plain objects, numbers or strings");
-    }
-    if (json.length > MAX_RESULT_CHARS) {
-      throw new ToolFailure("size_limit_exceeded", `the result is ${json.length} characters (limit ${MAX_RESULT_CHARS}); return less data`);
-    }
-    return { result: JSON.parse(json) as unknown, ...navigation };
+    return { result: jsonResult(returned), ...navigation };
   });
 }

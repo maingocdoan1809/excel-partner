@@ -8,9 +8,11 @@ import {
   DEFAULT_HOST,
   HOST_IDS,
   isHostId,
+  isKnownToolName,
   type ClientInfoInput,
   type HostId,
   type ProviderId,
+  type ToolGroups,
   type ServerMessage,
   type ToolCapabilities,
   type ToolResult,
@@ -74,6 +76,8 @@ export class WorkbookSession implements ProviderSessionState {
   readonly clientInfo: ClientInfoInput | null;
   /** The Office app this pane runs in, fixed at `hello`. Every tool gate reads it from here. Standalone panes are "excel". */
   readonly host: HostId;
+  /** The tools this pane can execute (known tool names only), or undefined for every tool of its host. */
+  readonly paneTools: readonly string[] | undefined;
 
   socket: WebSocket | null = null;
 
@@ -139,12 +143,24 @@ export class WorkbookSession implements ProviderSessionState {
     this.workbookConnectionId = workbookConnectionId;
     this.clientInfo = clientInfo;
     this.host = isHostId(clientInfo?.host) ? clientInfo.host : DEFAULT_HOST;
+    this.paneTools = clientInfo?.tools?.filter((name) => isKnownToolName(name));
     this.createdAt = Date.now();
     this.lastActivityAt = this.createdAt;
   }
 
   touch(): void {
     this.lastActivityAt = Date.now();
+  }
+
+  /** The pane takes pictures and workbooks as files on this machine (see `ClientInfo.localFiles`). */
+  get localFiles(): boolean {
+    return this.clientInfo?.localFiles === true;
+  }
+
+  /** What the tool gates and the catalog need: the groups the user switched on, plus what this pane can execute. */
+  toolGroups(): ToolGroups {
+    const groups: ToolGroups = this.paneTools ? { ...this.capabilities, paneTools: this.paneTools } : this.capabilities;
+    return this.clientInfo?.runtime === "wps" ? { ...groups, runtime: "wps" } : groups;
   }
 
   get isBusy(): boolean {

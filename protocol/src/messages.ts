@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ProviderIdSchema, ProviderDetectionSchema } from "./providers.js";
 import { ProviderEventSchema } from "./events.js";
 import { AnySelectionSnapshotSchema, ToolResultSchema } from "./tool-results.js";
-import { HostIdSchema } from "./host.js";
+import { HostIdSchema, RuntimeIdSchema } from "./host.js";
 import { MAX_DELEGATED_TEXT } from "./tools-advanced.js";
 import { AdminPolicySchema } from "./policy.js";
 import { AutotestEventSchema } from "./autotest.js";
@@ -20,6 +20,12 @@ export const ClientInfoSchema = z.object({
   standalone: z.boolean().optional(),
   /** The Office application the pane runs in. Panes that predate multi-host support are Excel. */
   host: HostIdSchema.default("excel"),
+  /** Microsoft Office or WPS Office. Panes that predate WPS support are Office. */
+  runtime: RuntimeIdSchema.default("office"),
+  /** The tools this pane can execute. Left out: every tool of its host. A pane that implements only part of a host's catalog lists what it has. */
+  tools: z.array(z.string().max(64)).max(256).optional(),
+  /** The pane can open a file the bridge wrote on this machine, and write one for the bridge to read (WPS can, the Office.js pane cannot). Pictures and workbooks then travel as files. */
+  localFiles: z.boolean().optional(),
 });
 export type ClientInfo = z.infer<typeof ClientInfoSchema>;
 /** What a pane may send: `host` can be left out and is then Excel. */
