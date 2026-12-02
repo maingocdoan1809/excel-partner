@@ -1,10 +1,13 @@
-import { AGENT_BUILTIN_TOOLS, isOqaCommand } from "./oqa-permission.js";
+import { AGENT_BUILTIN_TOOLS, copilotPermission } from "./permission.js";
+
+/** Copilot's tool that starts a sub-agent; the calls it makes carry its call id as `parentToolCallId`. */
+const SUB_AGENT_TOOLS = new Set(["task"]);
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import type { CopilotClient, CopilotSession, SessionConfig, Tool } from "@github/copilot-sdk";
+import type { CopilotClient, CopilotSession, SessionConfig, SessionEventPayload, Tool } from "@github/copilot-sdk";
 import { exposedToolNamesForHost, hostFromEnv, toolGroupsFromEnv, UserInputRequestSchema, type ProviderEvent } from "../../../protocol/src/index.js";
 import { AsyncQueue } from "../async-queue.js";
 import { askProviderQuestions } from "../user-input.js";
@@ -113,7 +116,7 @@ export class CopilotNativeSessions {
       });
     }
     if (web) tools.addBuiltIn(["web_search", "web_fetch"]);
-    // The odoo-test skill runs its planner and executors as sub-agents and drives them with `oqa`: the agent tools and a shell (only `oqa` commands are approved below).
+    // Skills run sub-agents and shell commands: the CLI's own agent and shell tools, each shell call approved in the pane.
     tools.addBuiltIn([...AGENT_BUILTIN_TOOLS]);
     const config: SessionConfig = {
       model: ctx.model ?? undefined, streaming: true, availableTools: tools,
@@ -128,7 +131,7 @@ export class CopilotNativeSessions {
       ...(ctx.systemPrompt?.trim() ? { systemMessage: { mode: ctx.systemPromptMode ?? "append", content: ctx.systemPrompt } } : {}),
       tools: hostTools,
       toolSearch: { enabled: false },
-      onPermissionRequest: request => (web && request.kind === "url") || (request.kind === "shell" && isOqaCommand(request.fullCommandText)) ? { kind: "approve-once" } : { kind: "reject" },
+      onPermissionRequest: request => copilotPermission(request, web, ctx.authorizeTool),
       onUserInputRequest: async request => {
         const active = state?.active;
         if (!active || active.signal.aborted || active.controller.signal.aborted) throw new Error("Question cancelled");
@@ -233,10 +236,29 @@ export class CopilotNativeSessions {
       queue.push({ type: "thinking_delta", requestId, text: `${lastReasoning && lastReasoning !== reasoningId ? "\n\n" : ""}${text}` });
       lastReasoning = reasoningId;
     };
+    const startTool = (data: SessionEventPayload<"tool.execution_start">["data"], parentCallId?: string) => {
+      const tool = data.mcpServerName === "excel" ? data.mcpToolName ?? data.toolName : data.toolName;
+      toolNames.set(data.toolCallId, tool);
+      queue.push({ type: "tool_started", requestId, callId: data.toolCallId, tool, args: data.arguments ?? {},
+        ...(parentCallId ? { parentCallId } : {}), ...(SUB_AGENT_TOOLS.has(tool) ? { kind: "agent" as const } : {}) });
+    };
+    const finishTool = (data: SessionEventPayload<"tool.execution_complete">["data"]) => {
+      const tool = toolNames.get(data.toolCallId) ?? "unknown";
+      const summary = SUB_AGENT_TOOLS.has(tool) ? data.result?.content ?? "" : "";
+      queue.push({ type: "tool_finished", requestId, callId: data.toolCallId, tool, ok: data.success,
+        error: data.success ? null : data.error?.message ?? "Tool failed", ...(summary ? { summary: summary.slice(0, 2000) } : {}) });
+    };
     let lastActivity = Date.now();
     const unsubscribe = state.session.on(event => {
       lastActivity = Date.now();
-      if (event.agentId || ("parentToolCallId" in event.data && event.data.parentToolCallId)) return;
+      // A sub-agent's events show only as its tool calls, filed under the call that started it; its text and reasoning stay hidden.
+      const parentCallId = "parentToolCallId" in event.data ? event.data.parentToolCallId : undefined;
+      if (event.agentId || parentCallId) {
+        if (!parentCallId) return;
+        if (event.type === "tool.execution_start") startTool(event.data, parentCallId);
+        else if (event.type === "tool.execution_complete") finishTool(event.data);
+        return;
+      }
       switch (event.type) {
         case "assistant.reasoning_delta":
           reasoningStreamed.add(event.data.reasoningId);
@@ -265,15 +287,11 @@ export class CopilotNativeSessions {
           queue.push({ type: "message_completed", requestId, text: content });
           break;
         }
-        case "tool.execution_start": {
-          const tool = event.data.mcpServerName === "excel" ? event.data.mcpToolName ?? event.data.toolName : event.data.toolName;
-          toolNames.set(event.data.toolCallId, tool);
-          queue.push({ type: "tool_started", requestId, callId: event.data.toolCallId, tool, args: event.data.arguments ?? {} });
+        case "tool.execution_start":
+          startTool(event.data);
           break;
-        }
         case "tool.execution_complete":
-          queue.push({ type: "tool_finished", requestId, callId: event.data.toolCallId, tool: toolNames.get(event.data.toolCallId) ?? "unknown",
-            ok: event.data.success, error: event.data.success ? null : event.data.error?.message ?? "Tool failed" });
+          finishTool(event.data);
           break;
         case "session.error":
           failed = true;

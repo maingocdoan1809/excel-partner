@@ -528,10 +528,41 @@ export class ClaudeStreamTranslator {
 
   constructor(private readonly requestId: string) {}
 
+  private toolFinished(block: Record<string, any>): ProviderEvent {
+    const callId = String(block.tool_use_id);
+    const tool = this.toolNames.get(callId) ?? "unknown";
+    const failed = block.is_error === true;
+    const text = toolResultText(block.content);
+    return {
+      type: "tool_finished", requestId: this.requestId, callId, tool, ok: !failed,
+      error: failed ? text.slice(0, 500) || "tool call failed" : null,
+      ...(SUB_AGENT_TOOLS.has(tool) && text ? { summary: text.slice(0, 2000) } : {}),
+    };
+  }
+
+  /** What a sub-agent did: its tool calls and their results, each naming the agent's call as parent. */
+  private translateSubAgent(message: Record<string, any>, parentCallId: string): ProviderEvent[] {
+    const { requestId } = this;
+    const out: ProviderEvent[] = [];
+    const content = message.message?.content;
+    if (!Array.isArray(content)) return out;
+    for (const block of content) {
+      if (message.type === "assistant" && block.type === "tool_use") {
+        const tool = stripPrefix(String(block.name));
+        this.toolNames.set(String(block.id), tool);
+        out.push({ type: "tool_started", requestId, callId: String(block.id), tool, args: block.input ?? {}, parentCallId,
+          ...(SUB_AGENT_TOOLS.has(tool) ? { kind: "agent" as const } : {}) });
+      } else if (message.type === "user" && block.type === "tool_result") {
+        out.push(this.toolFinished(block));
+      }
+    }
+    return out;
+  }
+
   translate(message: Record<string, any>): ProviderEvent[] {
     const { requestId } = this;
-    // Sub-agent traffic is not shown to the user.
-    if (message.parent_tool_use_id) return [];
+    // A sub-agent's messages show only as its tool calls, filed under the call that started it; its text and reasoning stay hidden.
+    if (message.parent_tool_use_id) return this.translateSubAgent(message, String(message.parent_tool_use_id));
 
     switch (message.type) {
       case "stream_event": {
@@ -568,7 +599,7 @@ export class ClaudeStreamTranslator {
           } else if (block.type === "tool_use") {
             const tool = stripPrefix(String(block.name));
             this.toolNames.set(String(block.id), tool);
-            out.push({ type: "tool_started", requestId, callId: String(block.id), tool, args: block.input ?? {} });
+            out.push({ type: "tool_started", requestId, callId: String(block.id), tool, args: block.input ?? {}, ...(SUB_AGENT_TOOLS.has(tool) ? { kind: "agent" as const } : {}) });
           }
         }
         return out;
@@ -580,16 +611,7 @@ export class ClaudeStreamTranslator {
         if (!Array.isArray(content)) return out;
         for (const block of content) {
           if (block.type !== "tool_result") continue;
-          const callId = String(block.tool_use_id);
-          const failed = block.is_error === true;
-          out.push({
-            type: "tool_finished",
-            requestId,
-            callId,
-            tool: this.toolNames.get(callId) ?? "unknown",
-            ok: !failed,
-            error: failed ? toolResultText(block.content).slice(0, 500) || "tool call failed" : null,
-          });
+          out.push(this.toolFinished(block));
         }
         return out;
       }
@@ -629,6 +651,9 @@ export class ClaudeStreamTranslator {
     return { type: "thinking_delta", requestId: this.requestId, text: prefix + text };
   }
 }
+
+/** Claude Code's tools that start a sub-agent (named Task in older versions). */
+const SUB_AGENT_TOOLS = new Set(["Task", "Agent"]);
 
 function stripPrefix(name: string): string {
   return name.startsWith(MCP_PREFIX) ? name.slice(MCP_PREFIX.length) : name;

@@ -557,7 +557,7 @@ export class BridgeClient {
       ? { ok: true as const, data: { approved: auto || await this.askPermission("Allow external MCP tool?", "This tool can access external services or local files.", "Allow", message.timeoutMs, JSON.stringify(message.args, null, 2)) } }
       : message.tool === "__authorize_provider_tool"
       ? { ok: true as const, data: { approved: auto || await this.askPermission(
-        "Allow OpenCode tool?", "OpenCode requests permission to run this tool on your computer.", "Allow tool", message.timeoutMs,
+        "Allow tool?", "The assistant requests permission to run this on your computer.", "Allow tool", message.timeoutMs,
         JSON.stringify(message.args, null, 2).slice(0, 8000)) } }
       : message.tool === "__authorize_skill_edit"
       ? { ok: true as const, data: { approved: auto || await this.askPermission("Update installed skill?",

@@ -22,6 +22,14 @@ export interface PendingPrompt {
 
 export const pendingPrompts = new Map<string, PendingPrompt>();
 export const liveTools = new Map<string, { card: HTMLElement; tool: StoredTool }>();
+/**
+ * Workbook tools are run and drawn by the pane, not from the provider's own call, so the sub-agent that made one is remembered here:
+ * per tool name, in call order, the agent's call id (null for the main agent's own calls).
+ */
+const docToolParents = new Map<string, Array<string | null>>();
+export const rememberDocToolParent = (tool: string, parentCallId: string | null): void => { docToolParents.set(tool, [...(docToolParents.get(tool) ?? []), parentCallId]); };
+export const takeDocToolParent = (tool: string): string | undefined => docToolParents.get(tool)?.shift() ?? undefined;
+export const forgetDocToolParents = (): void => docToolParents.clear();
 export const pendingAttachments: Array<{ reference: UploadedAttachment; name: string }> = [];
 
 /**

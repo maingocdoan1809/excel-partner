@@ -1,4 +1,4 @@
-import { AGENT_BUILTIN_TOOLS } from "./oqa-permission.js";
+import { AGENT_BUILTIN_TOOLS } from "./permission.js";
 import { TURN_IDLE_LIMIT_MS } from "../turn-limits.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -229,7 +229,6 @@ export class CopilotAdapter extends BaseCliAdapter {
         ...AGENT_BUILTIN_TOOLS,
         "--allow-tool",
         MCP_SERVER_NAME,
-        "shell(oqa)",
         ...(webSearch ? ["web_search", "web_fetch"] : []),
       ],
       cwd,

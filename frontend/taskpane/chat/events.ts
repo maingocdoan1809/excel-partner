@@ -4,17 +4,20 @@ import { bindProviderSession, type StoredTool } from "../ui/sessions.js";
 import { renderMarkdown } from "../ui/markdown.js";
 import { formatToolValue, paintTool } from "../ui/tool-view.js";
 import { activeHost } from "../host/index.js";
-import { app, liveTools, pendingPrompts } from "./state.js";
+import { app, forgetDocToolParents, liveTools, pendingPrompts, rememberDocToolParent } from "./state.js";
 import { els } from "../ui/elements.js";
 import { append, appendTurnTool, cellLinkOptions, isDocumentTool, renderDelivery, renderMessage, scrollToEnd, startLive, summarize, updateDelivery } from "./messages.js";
 import { persistNow, schedulePersist } from "./chats.js";
 import { holdPendingPrompts, sendNextPending, setBusy } from "./turn.js";
-import { connectedFiles, providerOptions, providerPicker, refreshUsage, renderChanges, renderUsage, slash, store, thinking, thoughts, updater, usagePanel, userSkills } from "./services.js";
+import { agentDock, connectedFiles, providerOptions, providerPicker, refreshUsage, renderChanges, renderUsage, slash, store, thinking, thoughts, updater, usagePanel, userSkills } from "./services.js";
 import { refreshSheetNames } from "./workbook.js";
 
 export const CONNECTED_FILE_TOOLS: ReadonlySet<string> = new Set(["list_connected_files", "read_connected_file", "send_to_connected_file"]);
 /** A tool's name as words for the status line: `read_range` and `excel-ai-addin_read_range` both become "read range". */
 const toolLabel = (name: string): string => name.replace(/^mcp__[^_]+__/, "").replace(/^excel-ai-addin[_-]/, "").replace(/[_-]+/g, " ").slice(0, 40);
+
+/** Show the sub-agents of the running turn in the dock, from the tools the turn has recorded. */
+const syncAgents = () => agentDock.render(app.currentRequestId, app.liveToolGroup?.message.tools ?? []);
 
 export function handleEvent(event: ProviderEvent): void {
   if (event.type !== "followup_status" && event.requestId !== null && event.requestId !== app.currentRequestId) return;
@@ -123,8 +126,10 @@ export function handleEvent(event: ProviderEvent): void {
       if (CONNECTED_FILE_TOOLS.has(event.tool)) app.turnTouchedOtherFiles = true;
       // Workbook calls get their exact result from onToolExecuted. Provider-local
       // tools have a separate native call ID and must not be paired by name.
-      if (isDocumentTool(event.tool)) return;
-      const tool: StoredTool = { name: event.tool, args: summarize(event.args), input: formatToolValue(event.args), state: "running", error: null };
+      if (isDocumentTool(event.tool)) { rememberDocToolParent(event.tool, event.parentCallId ?? null); return; }
+      const tool: StoredTool = { name: event.tool, args: summarize(event.args), input: formatToolValue(event.args), state: "running", error: null,
+        ...(event.kind === "agent" || event.parentCallId ? { id: event.callId } : {}),
+        ...(event.parentCallId ? { parentId: event.parentCallId } : {}), ...(event.kind === "agent" ? { agent: true } : {}) };
       const card = appendTurnTool(tool);
       liveTools.set(event.callId, { card, tool });
       schedulePersist();
@@ -136,8 +141,10 @@ export function handleEvent(event: ProviderEvent): void {
       if (!entry) return;
       entry.tool.state = event.ok ? "ok" : "error";
       entry.tool.error = event.error;
+      if (event.summary) entry.tool.result = event.summary;
       paintTool(entry.card, entry.tool);
       liveTools.delete(event.callId);
+      syncAgents();
       schedulePersist();
       return;
     }
@@ -159,6 +166,8 @@ export function handleEvent(event: ProviderEvent): void {
         paintTool(card, tool);
       }
       liveTools.clear();
+      forgetDocToolParents();
+      syncAgents();
       if (app.liveToolGroup) app.liveToolGroup.element.open = false;
       app.liveToolGroup = null;
       setBusy(false);

@@ -2,6 +2,7 @@ import { knownDocumentUrl } from "../ui/document-url.js";
 import { DurableHistory } from "../ui/durable-history.js";
 import { activeHost } from "../host/index.js";
 import { BrowserView } from "../ui/browser-view.js";
+import { AgentDock } from "../ui/agent-dock.js";
 import { byId } from "../ui/dom.js";
 import { showToast } from "../ui/toast.js";
 import { FollowEnd, steadyVisibility } from "../ui/follow-end.js";
@@ -50,6 +51,9 @@ export const historyNotice = (text: string) => {
   if (settingsStatus) settingsStatus.textContent = text;
 };
 export const store = new DurableHistory(() => app.client, () => activeHost().id, localStorage, historyNotice);
+export const agentDock = new AgentDock({
+  root: byId("agent-dock"), toggle: byId<HTMLButtonElement>("agent-dock-toggle"), label: byId("agent-dock-label"), list: byId("agent-dock-list"),
+});
 export const browserView = new BrowserView({
   dock: byId("browser-dock"), dockLabel: byId("browser-dock-label"), dockStep: byId("browser-dock-step"), dockUrl: byId("browser-dock-url"),
   dockImage: byId<HTMLImageElement>("browser-dock-image"), dockOpen: byId<HTMLButtonElement>("browser-dock-open"),

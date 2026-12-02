@@ -397,6 +397,14 @@
         <button id="browser-dock-open" type="button" class="browser-dock-shot" aria-label="Open the larger browser view"><img id="browser-dock-image" alt="" /></button>
         <p id="browser-dock-url" class="browser-dock-url"></p>
       </section>
+      <section id="agent-dock" class="agent-dock" hidden aria-label="Agents">
+        <button id="agent-dock-toggle" type="button" class="agent-dock-toggle" aria-expanded="false" aria-controls="agent-dock-list">
+          <span class="agent-dot" aria-hidden="true"></span>
+          <span id="agent-dock-label" class="agent-dock-label" role="status" aria-live="polite"></span>
+          <span class="agent-dock-chevron" aria-hidden="true">▴</span>
+        </button>
+        <div id="agent-dock-list" class="agent-dock-list" hidden></div>
+      </section>
       <p id="history-save-status" class="settings-description" role="status" aria-live="polite" hidden></p>
       <div id="question-dock" hidden aria-label="Assistant question"></div>
       <div id="composer-resizer" class="resizer" role="separator" aria-orientation="horizontal" tabindex="0" title="Drag to resize the input">

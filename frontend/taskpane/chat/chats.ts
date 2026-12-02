@@ -2,7 +2,7 @@ import { newSession, type StoredSession } from "../ui/sessions.js";
 import { ProviderIdSchema } from "../../../protocol/src/index.js";
 import { PROVIDER_KEY } from "../ui/provider-picker.js";
 import { currentDocumentUrl } from "../ui/document-url.js";
-import { browserView, historyScheduler, providerOptions, refreshModelCatalog, refreshUsage, renderAuthNotice, renderChanges, renderModelPicker, renderProviderMenu, showPanel, slash, thinking } from "./services.js";
+import { agentDock, browserView, historyScheduler, providerOptions, refreshModelCatalog, refreshUsage, renderAuthNotice, renderChanges, renderModelPicker, renderProviderMenu, showPanel, slash, thinking } from "./services.js";
 import { abandonRequest } from "./turn.js";
 import { clearAttachment } from "./composer.js";
 import { prepareRuntime } from "./prepare.js";
@@ -21,6 +21,7 @@ export function startNewChat(keepPanel = false): void {
   persistNow();
   app.session = newSession(app.provider);
   browserView.reset();
+  agentDock.clear();
   app.activeModel = undefined;
   app.needsContext = false;
   app.live = null;
@@ -54,6 +55,7 @@ export function loadSession(stored: StoredSession): void {
   app.session = stored;
   try { sessionStorage.setItem("excelPartner.activeChatId", app.session.id); } catch {}
   browserView.reset();
+  agentDock.clear();
   app.activeModel = undefined;
   app.needsContext = true;
   app.live = null;
