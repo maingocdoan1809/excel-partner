@@ -1,3 +1,4 @@
+import { AGENT_BUILTIN_TOOLS } from "./oqa-permission.js";
 import { TURN_IDLE_LIMIT_MS } from "../turn-limits.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -225,8 +226,10 @@ export class CopilotAdapter extends BaseCliAdapter {
         "--available-tools",
         ...(ctx.mcp.toolNames ?? exposedToolNamesForHost(hostFromEnv(ctx.mcp.env), ctx.mcp.env.EXCEL_ALLOW_OFFICE_JS === "1", toolGroupsFromEnv(ctx.mcp.env))).map((name) => `${MCP_SERVER_NAME}-${name}`),
         ...(webSearch ? ["web_search", "web_fetch"] : []),
+        ...AGENT_BUILTIN_TOOLS,
         "--allow-tool",
         MCP_SERVER_NAME,
+        "shell(oqa)",
         ...(webSearch ? ["web_search", "web_fetch"] : []),
       ],
       cwd,

@@ -1,0 +1,15 @@
+import { describe, expect, it } from "vitest";
+import { isOqaCommand } from "../providers/src/copilot/oqa-permission.js";
+
+describe("isOqaCommand", () => {
+  it.each([
+    "oqa next --ws astragate --session 20261202-115618-ab18",
+    "oqa wait --until dispatch --timeout 30",
+    "python3 /home/u/.agents/skills/odoo-test/oqa.py next --ws a",
+    'C:\\Users\\u\\.odoo-test\\venv\\Scripts\\python.exe C:\\Users\\u\\skills\\odoo-test\\oqa.py next --ws a',
+  ])("approves %s", command => expect(isOqaCommand(command)).toBe(true));
+  it.each([
+    "rm -rf /", "ls", "python3 -c 'print(1)'", "oqa next && rm -rf /", "oqa next; rm x", "oqa next | sh",
+    "oqa next > /etc/passwd", "oqa next $(id)", "oqa next `id`", "oqa next\nrm x",
+  ])("rejects %s", command => expect(isOqaCommand(command)).toBe(false));
+});
