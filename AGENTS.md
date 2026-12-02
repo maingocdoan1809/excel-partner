@@ -29,7 +29,7 @@ npm run pack:release       # build the release .tgz into release/
 npm run build:msi          # thin per-user MSI (needs the WiX 5.0.2 CLI); payload only: node scripts/build-msi-payload.mjs
 ```
 
-Validation before reporting done: `npm run typecheck`, `npm run build`, `npm test` (CI runs these on windows-latest with Node 22.12/22/24, then `pack:release`).
+Validation before reporting done: `npm run typecheck`, `npm run build`, `npm test` (there is no CI: run them locally under Node 22, then `pack:release`).
 
 - Live provider tests (`*.live.test.ts`) are excluded unless `LIVE_PROVIDERS` is set; `npm run test:live` / `npm run smoke` hit real CLIs.
 - `tests/support/hermetic.ts` gives every test run its own `OFFICE_PARTNER_DATA_DIR`; tests must never read the real `%LOCALAPPDATA%\Excel Partner`.

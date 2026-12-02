@@ -19,7 +19,7 @@ No administrator rights are needed, and nothing is installed machine-wide except
 
 ## MSI installer
 
-A per-user MSI (about 8 MB) is built by `.github/workflows/msi.yml` (`npm run build:msi` locally, with the WiX 5.0.2 CLI) for x64 and ARM64. It is the same install as the script below, packaged for Intune and SCCM:
+A per-user MSI (about 8 MB) is built with `npm run build:msi` (the WiX 5.0.2 CLI) for x64 and ARM64. It is the same install as the script below, packaged for Intune and SCCM:
 
 ```bat
 msiexec /i office-partner-0.1.26-x64.msi /qn /l*v install.log PROVIDERS=copilot NOSIDELOAD=1
