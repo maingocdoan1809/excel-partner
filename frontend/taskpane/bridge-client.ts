@@ -24,7 +24,7 @@ import {
   type UserInputRequest,
   type UserInputResponse,
 } from "../../protocol/src/index.js";
-import { activeHost, detectHost } from "./host/index.js";
+import { activeHost, activeRuntime, detectHost } from "./host/index.js";
 import { approvalDetail, authorizeSkillScript, describeSiteKnowledgeApproval, describeTestBrowserApproval, executeWithPermission, type PermissionMode, type SiteKnowledgeApproval, type TestBrowserApproval } from "./permissions.js";
 import { DEFAULT_PROVIDER } from "../../protocol/src/providers.js";
 import type { LoginAccount, LoginChoice, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
@@ -144,14 +144,18 @@ export class BridgeClient {
 
     this.ws.onopen = () => {
       this.reconnectAttempt = 0;
+      const runtime = activeRuntime();
+      const { tools } = activeHost();
       this.send({
         type: "hello",
         protocolVersion: PROTOCOL_VERSION,
         workbookConnectionId: this.workbookConnectionId,
         clientInfo: {
           host: detectHost(),
-          platform: Office.context?.platform ? String(Office.context.platform) : null,
-          locale: Office.context?.displayLanguage ?? null,
+          runtime: runtime.id,
+          platform: runtime.platform,
+          locale: runtime.locale,
+          ...(tools ? { tools: [...tools] } : {}),
           ...((window as { __EXCEL_PARTNER_STANDALONE__?: boolean }).__EXCEL_PARTNER_STANDALONE__ ? { standalone: true } : {}),
         },
       });

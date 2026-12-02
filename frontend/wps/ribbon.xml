@@ -1,0 +1,11 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
+  <ribbon startFromScratch="false">
+    <tabs>
+      <tab id="opTab" label="Office Partner">
+        <group id="opGroup" label="Office Partner">
+          <button id="opOpenPane" label="Office Partner" size="large" onAction="OnAction" getImage="GetImage" screentip="Open Office Partner" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

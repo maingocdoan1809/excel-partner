@@ -2,6 +2,7 @@ import { SYSTEM_TEST_COMMAND, type AutotestEvent, type AutotestRunState, type Au
 import { reduceRun } from "../../../protocol/src/autotest-state.js";
 import { exportWorkbook, ProgressWriter } from "../executor/autotest-sheet.js";
 import type { AutotestOverview, BridgeClient } from "../bridge-client.js";
+import { activeHost } from "../host/index.js";
 import { errorText as sharedErrorText } from "./dom.js";
 
 const ORDER = ["PASS", "FAIL", "RUNNING", "PENDING", "BLOCKED", "PLANNED", "NOT EXECUTED", "NOT AUTOMATED"] as const;
@@ -170,7 +171,7 @@ export function setupAutotestPanel(client: () => BridgeClient, workbookName: () 
     refresh,
     sync,
     async syncForPrompt(prompt) {
-      if (!SYSTEM_TEST_COMMAND.test(prompt) || Office.context.host !== Office.HostType.Excel) return;
+      if (!SYSTEM_TEST_COMMAND.test(prompt) || !activeHost().supportsTesting) return;
       try {
         const data = await client().autotestOverview();
         resultValues = data.resultValues;

@@ -11,20 +11,16 @@ export async function currentWorkbookName(): Promise<string> {
  * cells of a reply are linked depends on it (a chat opened before the first read, for one).
  */
 export async function refreshSheetNames(redraw = true): Promise<boolean> {
-  if (!activeHost().hasSheets) return false;
+  const read = activeHost().readSheetNames;
+  if (!read) return false;
   try {
-    const names = await Excel.run(async (context) => {
-      const sheets = context.workbook.worksheets;
-      sheets.load("items/name");
-      await context.sync();
-      return sheets.items.map((sheet) => sheet.name);
-    });
+    const names = await read();
     if (names.join("\n") === app.sheetNames.join("\n")) return false;
     app.sheetNames = names;
     if (redraw && !app.currentRequestId && app.session.messages.length) redrawMessages();
     return true;
   } catch {
-    return false; // no Excel behind this page, or it is busy: keep the names we have
+    return false; // no workbook behind this page, or it is busy: keep the names we have
   }
 }
 

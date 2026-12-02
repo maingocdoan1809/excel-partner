@@ -23,6 +23,7 @@
     "frontend/assets/",
     "frontend/dist/",
     "frontend/manifest.xml",
+    "frontend/wps/",
     "frontend/taskpane/index.html",
     "frontend/taskpane/styles.css",
     "frontend/taskpane/workspace.css",

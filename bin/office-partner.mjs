@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import runtimeStore from "./runtime-store.cjs";
 import { packageNameOf, stopBridgeForUpdate, stopPackageProcesses, updatePackage } from "./update.mjs";
 import { setWindowsStartup } from "./windows-startup.mjs";
+import { registerWps, unregisterWps, wpsInstalled } from "./wps-addin.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = runtimeStore.home();
@@ -29,6 +30,20 @@ function powershell(action, extra = []) {
     "-NodePath", process.execPath, "-CliPath", fileURLToPath(import.meta.url), ...extra], { stdio: "inherit" });
   if (result.error) throw result.error;
   if (result.status !== 0) fail(`Windows setup failed (${action}, exit ${result.status ?? "unknown"}).`);
+}
+/**
+ * Tell WPS Office where the add-in is, when WPS is installed (it uses the same bridge and certificate as Office). Idempotent and
+ * quiet when there is nothing to do; WPS installed after the product is picked up at the next start. Never stops a start or setup.
+ */
+function ensureWpsAddin() {
+  try {
+    if (process.platform !== "win32" || !wpsInstalled()) return;
+    const result = registerWps({ origin: `https://localhost:${Number(process.env.BRIDGE_PORT ?? 8765)}` });
+    if (result.changed) console.log("Registered the add-in in WPS Office. Restart WPS, then open the Office Partner tab.");
+    else if (result.skipped) console.warn(`WPS Office add-in list ${result.file} has entries this tool does not understand; Office Partner was not added to it.`);
+  } catch (error) {
+    console.warn(`Could not register the add-in in WPS Office: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 function livePid() {
   if (!existsSync(pidFile)) return null;
@@ -85,6 +100,7 @@ async function start() {
   if (!existsSync(cert) || !existsSync(key)) fail("Run 'office-partner setup' first.");
   // Every start (also the one at sign-in) renews a certificate that expires soon; a running bridge still serves the old one.
   if (await ensureCertificate() && await health()) await stop();
+  ensureWpsAddin();
   if (await health()) { console.log("Bridge is already running at https://localhost:8765"); return; }
   const recorded = livePid();
   if (recorded) {
@@ -385,6 +401,7 @@ async function main() {
         await ensureCertificate();
         // --no-sideload: the manifest comes from Microsoft 365 centralized deployment, so no per-user developer registration.
         powershell("register", flags.includes("--no-sideload") ? ["-NoSideload"] : []);
+        ensureWpsAddin();
         setWindowsStartup("addin", { dataDir, cliPath: fileURLToPath(import.meta.url) });
         await stop();
         await start();
@@ -448,6 +465,7 @@ async function main() {
         await stop();
         setWindowsStartup("addin", { dataDir, enabled: false });
         powershell("unregister");
+        try { unregisterWps(); } catch { /* WPS was never set up for this user */ }
         rmSync(cert, { force: true });
         rmSync(key, { force: true });
         console.log(`Registration removed. User data remains at ${dataDir}`);

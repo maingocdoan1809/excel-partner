@@ -11,17 +11,9 @@ const placeLabel = (target: Place & { file?: string }) =>
 export function setupCellNavigation(deps: { readName(): Promise<string | null>; goToFile(target: Place & { file: string }): Promise<void> }) {
   /** Show a range in this workbook: its sheet (or the open one) is activated and the range selected. Throws when it cannot. */
   async function selectRange(target: Place): Promise<void> {
-    if (!activeHost().hasSheets) throw new Error(`Links to cells only work in Excel; this is ${activeHost().app}.`);
-    await Excel.run(async (context) => {
-      const sheet = target.sheet ? context.workbook.worksheets.getItemOrNullObject(target.sheet) : context.workbook.worksheets.getActiveWorksheet();
-      if (target.sheet) {
-        await context.sync();
-        if ((sheet as Excel.Worksheet & { isNullObject?: boolean }).isNullObject) throw new Error(`There is no sheet named "${target.sheet}" in this workbook.`);
-      }
-      sheet.activate();
-      sheet.getRange(target.address).select();
-      await context.sync();
-    });
+    const select = activeHost().selectRange;
+    if (!select) throw new Error(`Links to cells only work in a spreadsheet; this is ${activeHost().app}.`);
+    await select(target);
   }
 
   async function goTo(target: Place): Promise<void> {

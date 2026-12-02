@@ -17,6 +17,10 @@ export type HostId = z.infer<typeof HostIdSchema>;
 export const HOST_IDS: readonly HostId[] = HostIdSchema.options;
 export const DEFAULT_HOST: HostId = "excel";
 
+/** The application family a pane runs in: Microsoft Office (Office.js) or WPS Office (its own JS API). Tools and host are the same either way. */
+export const RuntimeIdSchema = z.enum(["office", "wps"]);
+export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
+
 export function isHostId(value: unknown): value is HostId {
   return typeof value === "string" && (HOST_IDS as readonly string[]).includes(value);
 }

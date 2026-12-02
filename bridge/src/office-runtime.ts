@@ -134,14 +134,14 @@ export class OfficeRuntime {
     }
 
     if (!isKnownToolName(request.tool)) {
-      return error("unknown_tool", `unknown tool '${request.tool}'.${unknownToolHint(session.host, this.allowOptInTools, session.capabilities, request.tool)}`);
+      return error("unknown_tool", `unknown tool '${request.tool}'.${unknownToolHint(session.host, this.allowOptInTools, session.toolGroups(), request.tool)}`);
     }
 
     if (!isToolNameForHost(session.host, request.tool)) {
       return error("unknown_tool", `tool '${request.tool}' is not available in ${HOST_LABELS[session.host]}`);
     }
 
-    if (!exposedToolNamesForHost(session.host, this.allowOptInTools, session.capabilities).includes(request.tool)) {
+    if (!exposedToolNamesForHost(session.host, this.allowOptInTools, session.toolGroups()).includes(request.tool)) {
       return error(
         "unsupported",
         OPT_IN_TOOLS.includes(request.tool as never)
@@ -155,13 +155,13 @@ export class OfficeRuntime {
       parsed = parseToolInputForHost(session.host, request.tool, request.args);
     } catch (err) {
       if (err instanceof ZodError) {
-        return error("invalid_arguments", `invalid arguments for ${request.tool}.${schemaHintFor(session.host, this.allowOptInTools, session.capabilities, request.tool)}`, err.issues);
+        return error("invalid_arguments", `invalid arguments for ${request.tool}.${schemaHintFor(session.host, this.allowOptInTools, session.toolGroups(), request.tool)}`, err.issues);
       }
       return error("invalid_arguments", String(err));
     }
 
     if (request.tool === "batch") return this.runBatch(session, request, parsed as BatchInput);
-    if (request.tool === GET_TOOL_DEFINITION) return { ok: true, data: lookupTools(requestedToolNames(parsed), describableTools(session.host, this.allowOptInTools, session.capabilities)) };
+    if (request.tool === GET_TOOL_DEFINITION) return { ok: true, data: lookupTools(requestedToolNames(parsed), describableTools(session.host, this.allowOptInTools, session.toolGroups())) };
     if (request.tool === "list_connected_files") return this.listConnectedFiles(session);
     if (request.tool === "read_connected_file") return this.readConnectedFile(session, parsed as ReadConnectedFileInput, request.signal);
     if (request.tool === "send_to_connected_file") return this.sendToConnectedFile(session, parsed as SendToConnectedFileInput, request.signal);
@@ -271,7 +271,7 @@ export class OfficeRuntime {
    * checked before the first runs, so a typo in the last cannot leave the first ones applied. Nothing is rolled back.
    */
   private async runBatch(session: WorkbookSession, request: InternalToolRequest, input: BatchInput): Promise<ToolResult> {
-    const exposed = new Set(exposedToolNamesForHost(session.host, this.allowOptInTools, session.capabilities));
+    const exposed = new Set(exposedToolNamesForHost(session.host, this.allowOptInTools, session.toolGroups()));
     const invalid: Array<{ operation: number; tool: string; message: string }> = [];
     input.operations.forEach((operation, index) => {
       const problem = (message: string) => invalid.push({ operation: index + 1, tool: operation.tool, message });

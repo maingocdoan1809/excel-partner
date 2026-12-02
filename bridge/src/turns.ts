@@ -261,7 +261,7 @@ export class TurnRunner {
       sessionId: resumeSessionId ? providerSessionKey(session.provider, resumeSessionId) : chatSessionId ?? session.id,
       providerSessionId: resumeSessionId, requestId, provider: session.provider,
       model: selectedModel, startedAt: Date.now(), durationMs: 0, reason: "completed", usage: null,
-      catalogChars: toolCatalogChars(session.host, this.deps.config.allowOfficeJs, { ...session.capabilities, lazySchemas: this.lazy(capabilities, adapter) }),
+      catalogChars: toolCatalogChars(session.host, this.deps.config.allowOfficeJs, { ...session.toolGroups(), lazySchemas: this.lazy(capabilities, adapter) }),
     });
     // `/skill-name request` loads the skill's instructions into this turn.
     const expanded = isCommand ? { prompt, skill: undefined } : expandSkillPrompt(prompt, skills);

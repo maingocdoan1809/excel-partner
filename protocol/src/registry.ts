@@ -192,6 +192,8 @@ export interface ToolGroups {
   webSearch?: boolean; playwright?: boolean; connectedFiles?: boolean;
   /** Set by the bridge from its `toolSchemas` setting: most tools carry a summary only and `get_tool_definition` gives the schema. */
   lazySchemas?: boolean;
+  /** What the pane can execute (its `clientInfo.tools`). Absent: everything the host has. Tools the bridge answers itself are never filtered. */
+  paneTools?: readonly string[];
 }
 
 /** The groups a provider's MCP process was started with (the bridge passes them as environment variables). */
@@ -199,12 +201,29 @@ export function toolGroupsFromEnv(env: Record<string, string | undefined>): Tool
   return {
     webSearch: env.EXCEL_WEB_SEARCH === "1", playwright: env.EXCEL_PLAYWRIGHT === "1", connectedFiles: env.EXCEL_CONNECTED_FILES === "1",
     lazySchemas: env.EXCEL_TOOL_SCHEMAS === "lazy",
+    ...paneToolsFromEnv(env),
   };
+}
+
+/** `EXCEL_PANE_TOOLS` is a JSON list, so an empty list (a pane with no tools) is told apart from the variable being absent (no limit). */
+export function encodePaneTools(tools: readonly string[]): string {
+  return JSON.stringify(tools);
+}
+
+function paneToolsFromEnv(env: Record<string, string | undefined>): Pick<ToolGroups, "paneTools"> {
+  if (env.EXCEL_PANE_TOOLS === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(env.EXCEL_PANE_TOOLS);
+    return Array.isArray(parsed) && parsed.every((name) => typeof name === "string") ? { paneTools: parsed as string[] } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Whether the tool is offered given the groups that are on. */
 export function toolInGroups(name: string, groups: ToolGroups): boolean {
   if (name === "get_tool_definition") return groups.lazySchemas === true;
+  if (groups.paneTools && !(SERVER_TOOLS as readonly string[]).includes(name) && !groups.paneTools.includes(name)) return false;
   if ((BROWSER_TOOLS as readonly string[]).includes(name) || (WEB_TESTING_TOOLS as readonly string[]).includes(name)) return groups.playwright === true;
   if ((CONNECTED_FILE_TOOLS as readonly string[]).includes(name)) return groups.connectedFiles === true;
   return true;

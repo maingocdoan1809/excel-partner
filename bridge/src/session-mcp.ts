@@ -1,4 +1,4 @@
-import type { ProviderCapabilities } from "../../protocol/src/index.js";
+import { encodePaneTools, type ProviderCapabilities } from "../../protocol/src/index.js";
 import type { McpEndpoint } from "../../providers/src/types.js";
 import type { BridgeConfig } from "./config.js";
 import { officeToolCatalog } from "../../shared/src/catalog.js";
@@ -13,7 +13,7 @@ import type { WorkbookSession } from "./session.js";
 export async function discoverSessionMcp(mcpServers: McpServers, allowOfficeJs: boolean, session: WorkbookSession) {
   const enabled = JSON.stringify([...session.enabledMcpServers].sort());
   const catalog = await discoverMcpCatalog(mcpServers, session.id, session.enabledMcpServers,
-    new Set(officeToolCatalog(session.host, allowOfficeJs, session.capabilities).map(tool => tool.name)), session.turnController?.signal);
+    new Set(officeToolCatalog(session.host, allowOfficeJs, session.toolGroups()).map(tool => tool.name)), session.turnController?.signal);
   if (enabled !== JSON.stringify([...session.enabledMcpServers].sort())) throw new Error("MCP selection changed during discovery; retry the request");
   session.externalMcpTools = catalog;
   return catalog;
@@ -25,7 +25,7 @@ export function sessionMcpEndpoint(config: BridgeConfig, session: WorkbookSessio
     bridgeUrl: config.publicBaseUrl,
     sessionId: session.id,
     token: session.sessionToken,
-    ...(capabilities.explicitToolNames ? { toolNames: [...officeToolCatalog(session.host, config.allowOfficeJs, session.capabilities).map(tool => tool.name), ...session.externalMcpTools.keys()] } : {}),
+    ...(capabilities.explicitToolNames ? { toolNames: [...officeToolCatalog(session.host, config.allowOfficeJs, session.toolGroups()).map(tool => tool.name), ...session.externalMcpTools.keys()] } : {}),
     command: config.mcp.command,
     args: config.mcp.args,
     env: {
@@ -33,6 +33,7 @@ export function sessionMcpEndpoint(config: BridgeConfig, session: WorkbookSessio
       EXCEL_SESSION_ID: session.id,
       EXCEL_SESSION_TOKEN: session.sessionToken,
       OFFICE_HOST: session.host,
+      ...(session.paneTools ? { EXCEL_PANE_TOOLS: encodePaneTools(session.paneTools) } : {}),
       ...(session.enabledMcpServers.size ? { EXCEL_DYNAMIC_TOOLS: "1" } : {}),
       ...(session.capabilities.webSearch ? { EXCEL_WEB_SEARCH: "1" } : {}),
       ...(session.capabilities.playwright ? { EXCEL_PLAYWRIGHT: "1" } : {}),
