@@ -51,7 +51,7 @@ export class AntigravityAdapter extends BaseCliAdapter {
   static readonly capabilities: ProviderCapabilities = {
     streaming: true, cancel: true, sessionResume: true, mcp: true, acp: true,
     nativeWebSearch: true, explicitToolNames: false, credits: false,
-    loginKind: "browser", logout: false, liveModel: true, liveEffort: true, importSessions: false, fullSchemasOnly: true,
+    loginKind: "browser", logout: true, liveModel: true, liveEffort: true, importSessions: false, fullSchemasOnly: true,
   };
   readonly capabilities = AntigravityAdapter.capabilities;
   static readonly login: CliLoginSpec = {
@@ -71,9 +71,24 @@ export class AntigravityAdapter extends BaseCliAdapter {
   private readonly sessions = new Map<string, Session>();
   private readonly commandCatalog = cachedCommands(() => discoverAcpCommands(this.command, this.args, this.env, ensureWorkspaceDir()));
   private get command() { return this.env.ANTIGRAVITY_BIN ?? "agy"; }
-  private get args() { return ["acp", "--disable-telemetry", ...(this.env.ANTIGRAVITY_GEMINI_DIR ? ["--gemini-dir", this.env.ANTIGRAVITY_GEMINI_DIR] : [])]; }
+  private get profileArgs() { return this.env.ANTIGRAVITY_GEMINI_DIR ? ["--gemini_dir", this.env.ANTIGRAVITY_GEMINI_DIR] : []; }
+  private get args() { return ["acp", "--disable-telemetry", ...this.profileArgs]; }
   override startLogin() {
     return new CliLoginAttempt(this.id, this.command, this.env, { ...AntigravityAdapter.login, args: [...this.args, "--login"] });
+  }
+  override async logout(): Promise<void> {
+    const peer = this.peer();
+    try {
+      const initialized = await this.initialize(peer);
+      if (!initialized.agentCapabilities?.auth?.logout) throw new ProviderLoginError("This CLI version cannot sign out from Settings.");
+      await peer.request("logout", {}, 15_000);
+    } catch (error) {
+      if (error instanceof ProviderLoginError) throw error;
+      throw new ProviderLoginError("Could not sign out. Try again.");
+    } finally {
+      await peer.close();
+      this.invalidateDetection();
+    }
   }
   protected probe(): CliProbe {
     return { command: this.command, versionArgs: ["--version"],
@@ -84,7 +99,7 @@ export class AntigravityAdapter extends BaseCliAdapter {
       cwd: ensureWorkspaceDir(), versionField: true, ...options });
   }
   private initialize(peer: JsonRpcPeer) {
-    return peer.request<{ agentCapabilities?: { sessionCapabilities?: { resume?: object } } }>("initialize", {
+    return peer.request<{ agentCapabilities?: { sessionCapabilities?: { resume?: object }; auth?: { logout?: object } } }>("initialize", {
       protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "office-partner", version: "1" },
     }, 15_000);
   }

@@ -206,6 +206,7 @@ export class Bridge {
     };
     const turns = new TurnRunner({
       isUpdating: () => this.maintenance,
+      isSigningOut: provider => this.logins.isSigningOut(provider),
       config, logger: this.logger, providers: this.providers, providerSessions, delegations, externalTools: this.gateway.externalTools,
       usage, skills: this.skills, systemPrompt, savedReferences, references, discoverMcp,
       hasOtherFiles: session => this.sessions.connectedFiles(session).length > 1,
@@ -221,7 +222,14 @@ export class Bridge {
       files: new FileRoutes({ sessions: this.sessions, logger: this.logger, activateWorkbook: options.activateWorkbook ?? activateWorkbook }),
       external: new ExternalSessionRoutes({ sessions: this.sessions, providers: this.providers, history: this.history, logger: this.logger.child("external-sessions"), disabled: policy.disabledProviders }),
       mcp: new McpRoutes({ sessions: this.sessions, mcpServers: this.mcpServers, discover: discoverMcp }),
-      providers: new ProviderRoutes({ sessions: this.sessions, providers: this.providers, logins: this.logins, usage, logger: this.logger, disabled: policy.disabledProviders }),
+      providers: new ProviderRoutes({
+        sessions: this.sessions, providers: this.providers, logins: this.logins, usage, logger: this.logger, disabled: policy.disabledProviders,
+        refreshAuthentication: async provider => {
+          this.providers.invalidateModels(provider);
+          await Promise.all(this.sessions.list().filter(session => session.provider === provider && !session.isBusy)
+            .map(session => turns.closeProviderProcess(session, "authentication_change", true)));
+        },
+      }),
       skills: new SkillRoutes({ sessions: this.sessions, skills: this.skills, userSkills, systemPrompt }),
       testing: new TestingRoutes({ sessions: this.sessions, admin: testingAdmin, odooTest: this.odooTest }),
       autotest: new AutotestRoutes({ sessions: this.sessions, home: autotestHome, runtime: new AutotestRuntime(() => autotestHome.dir) }),

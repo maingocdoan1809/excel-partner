@@ -1,5 +1,4 @@
 import type { BridgeClient } from "../bridge-client.js";
-import { confirmAction } from "./confirm-action.js";
 import type { ProviderId } from "../../../protocol/src/index.js";
 import type { ProviderLoginKind } from "../../../protocol/src/providers.js";
 import type { LoginAccount, LoginMethod, LoginPrompt, ProviderLoginStatus } from "../../../protocol/src/provider-login.js";
@@ -11,6 +10,7 @@ export function setupProviderLogin(options: {
   /** The provider's CLI can sign out. */
   canLogout: () => boolean;
   onSuccess: (provider: ProviderId) => void;
+  onLogout?: (provider: ProviderId) => void;
   isBusy: () => boolean;
 }): { open(): void; close(): void } {
   const status = document.getElementById("login-status")!;
@@ -145,7 +145,7 @@ export function setupProviderLogin(options: {
     const single = (account?.methods.length ?? 0) < 2;
     methodList.hidden = single;
     methodLabel.hidden = single;
-    logout.hidden = !(options.canLogout() && account?.connected);
+    logout.hidden = !(options.canLogout() && (account?.canLogout ?? account?.connected));
     fillPrompts();
   };
 
@@ -212,13 +212,18 @@ export function setupProviderLogin(options: {
   go.addEventListener("click", () => void startWithAccount());
   logout.addEventListener("click", async () => {
     const account = providerNow();
-    if (!account || options.isBusy()) return;
-    if (!await confirmAction(form, `Sign out of ${account.name}?`, "Sign out")) return;
+    if (!account || logout.disabled || options.isBusy() || !active) return;
+    const provider = shown;
+    const currentGeneration = generation;
+    logout.disabled = true;
     try {
-      await options.client().providerLogout(shown, account.id);
-      await loadAccounts();
+      await options.client().providerLogout(provider, account.id);
+      options.onLogout?.(provider);
+      if (active && currentGeneration === generation) await loadAccounts();
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : "Could not sign out.";
+      if (active && currentGeneration === generation) status.textContent = error instanceof Error ? error.message : "Could not sign out.";
+    } finally {
+      logout.disabled = false;
     }
   });
   retry.addEventListener("click", () => void loadAccounts());

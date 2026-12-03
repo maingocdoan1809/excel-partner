@@ -14,7 +14,7 @@ import { acpModels, authorizeAcpRequest, contentText, toolNameOf } from "../acp.
 import { AsyncQueue } from "../async-queue.js";
 import { BaseCliAdapter, cliEnvironment, execCli, type CliProbe } from "../base.js";
 import { ProviderLoginError } from "../login.js";
-import { OpenCodeAuthServer, OpenCodeLoginAttempt, type OpenCodeAuthApi } from "./auth.js";
+import { OpenCodeAuthServer, OpenCodeLoginAttempt, SAFE_OPENCODE_ID, type OpenCodeAuthApi } from "./auth.js";
 import { effortConfig, type EffortConfigOption } from "../effort.js";
 import { acpOptions, type AcpConfigOption } from "../options.js";
 import type { ProviderOption } from "../../../protocol/src/provider-options.js";
@@ -22,7 +22,7 @@ import { JsonRpcPeer } from "../jsonrpc.js";
 import { buildTurnPrompt, SYSTEM_PROMPT } from "../prompt.js";
 import { CumulativeUsage } from "../usage.js";
 import { MCP_SERVER_NAME, type ProviderLoginAttempt, type ProviderModelCatalog, type SendTurnInput, type StartSessionContext } from "../types.js";
-import type { LoginAccount, LoginChoice } from "../../../protocol/src/provider-login.js";
+import type { LoginAccount, LoginChoice, ProviderAccountInfo } from "../../../protocol/src/provider-login.js";
 import { ensureWorkspaceDir } from "../workspace.js";
 import { nativeTitle, validNativeId } from "../session-metadata.js";
 import { parseOpencodeExport } from "./usage.js";
@@ -255,17 +255,58 @@ export class OpencodeAdapter extends BaseCliAdapter {
 
   /** OpenCode signs out one account at a time. */
   override async logout(accountId?: string): Promise<void> {
-    if (!accountId || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(accountId)) throw new ProviderLoginError("Choose the account to sign out of.");
+    if (!accountId || !SAFE_OPENCODE_ID.test(accountId)) throw new ProviderLoginError("Choose the account to sign out of.");
+    if (this.env.OPENCODE_AUTH_CONTENT) throw new ProviderLoginError("These credentials come from the environment.");
     // The sign-in service keeps its own copy of the accounts, so it is stopped around the CLI's change and starts fresh for the next list.
     this.auth?.close();
     const result = await execCli(this.command, ["providers", "logout", accountId], this.env, 15_000);
     this.auth?.close();
-    if (result.code !== 0) throw new ProviderLoginError("Could not sign out. Try again.");
+    if (result.code !== 0 || /No credentials found|Unknown configured provider/i.test(stripAnsi(result.stdout + result.stderr))) {
+      throw new ProviderLoginError("Could not sign out. Refresh the account list and try again.");
+    }
     this.invalidateDetection();
   }
 
   async loginAccounts(): Promise<LoginAccount[]> {
-    return this.openAuthService().catalog();
+    const [accounts, auth] = await Promise.all([this.openAuthService().catalog(), this.readAuth(this.command)]);
+    return accounts.map(account => ({
+      ...account,
+      canLogout: !this.env.OPENCODE_AUTH_CONTENT && auth.stored.some(item => this.matchesAccount(item.name, account)),
+    }));
+  }
+
+  private matchesAccount(name: string, account: LoginAccount): boolean {
+    return name === account.id || name === account.name;
+  }
+
+  private async readAuth(command: string) {
+    const result = await execCli(command, ["auth", "list"], this.env, 8_000);
+    const output = result.code === 0 ? stripAnsi(`${result.stdout}\n${result.stderr}`) : "";
+    // Clack uses different heading and bullet characters in a non-Unicode Windows terminal.
+    const [credentials, environment] = output.split(/^\s*[┌T]\s+Environment\s*$/m);
+    const methods = { api: "API key", oauth: "OAuth", wellknown: "External credentials" };
+    const stored = [...(credentials ?? "").matchAll(/^[●•]\s+(.+?)\s+(api|oauth|wellknown)\s*$/gm)]
+      .map(([, name, method]) => ({ name: name!, detail: methods[method as keyof typeof methods] }));
+    const externalNames = new Set([...(environment ?? "").matchAll(/^[●•]\s+(.+?)\s+[A-Za-z_][A-Za-z0-9_]*\s*$/gm)]
+      .map(([, name]) => name!));
+    const external = [...externalNames].map(name => ({ name, detail: "Environment credentials" }));
+    const count = /\b(\d+)\s+credentials?\b/i.exec(credentials ?? "")?.[1];
+    return { stored, external, count: Number(count ?? 0), available: result.code === 0 && count !== undefined };
+  }
+
+  override async accountInfo(): Promise<ProviderAccountInfo | undefined> {
+    const auth = await this.readAuth(this.command);
+    if (!auth.available) return undefined;
+    const externalOnly = Boolean(this.env.OPENCODE_AUTH_CONTENT);
+    const catalog = auth.stored.length && !externalOnly ? await this.openAuthService().catalog().catch(() => []) : [];
+    const stored = auth.stored.map(item => {
+      if (externalOnly) return { name: item.name, detail: "Environment credentials" };
+      const matches = catalog.filter(account => this.matchesAccount(item.name, account));
+      const logoutId = matches.length === 1 ? matches[0]!.id : matches.length === 0 ? item.name : "";
+      return { ...item, ...(SAFE_OPENCODE_ID.test(logoutId) ? { logoutId } : {}) };
+    });
+    const accounts = [...stored, ...auth.external];
+    return { state: auth.count || accounts.length ? "signed_in" : "ready", accounts, details: accounts.length || auth.count ? [] : ["Free models available"] };
   }
 
   override startLogin(choice?: LoginChoice): ProviderLoginAttempt {
@@ -274,11 +315,8 @@ export class OpencodeAdapter extends BaseCliAdapter {
   }
 
   protected override async checkLogin(command: string): Promise<{ status: ProviderConnectionStatus; hint: string | null }> {
-    const result = await execCli(command, ["auth", "list"], this.env, 8_000);
-    if (result.code === 0) {
-      const count = Number(/(\d+)\s+credentials?\b/i.exec(stripAnsi(`${result.stdout}\n${result.stderr}`))?.[1] ?? 0);
-      if (count > 0) return { status: "ready", hint: null };
-    }
+    const auth = await this.readAuth(command);
+    if (auth.count || auth.external.length) return { status: "ready", hint: null };
     if (this.env.ANTHROPIC_API_KEY || this.env.OPENCODE_API_KEY) return { status: "ready", hint: null };
     // OpenCode's free models work without credentials, so the CLI is usable
     // right away; a paid model reports the missing login on the first turn.

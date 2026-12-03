@@ -122,6 +122,11 @@ describe("bridge end to end", () => {
     const response = await fetch(`${url}/session/provider-login`, { headers });
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ state: "idle", userCode: null, verificationUri: null });
+    const accountUrl = `${url}/session/provider-login?provider=claude&details=1`;
+    expect((await fetch(accountUrl)).status).toBe(401);
+    const account = await fetch(accountUrl, { headers });
+    expect(account.headers.get("cache-control")).toBe("no-store");
+    expect(await account.json()).toEqual({ info: null });
     expect((await fetch(`${url}/session/provider-login`, { method: "PATCH", headers })).status).toBe(405);
     expect(await (await fetch(`${url}/session/provider-login`, { method: "DELETE", headers })).json()).toMatchObject({ state: "idle" });
     await pane.close();

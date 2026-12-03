@@ -11,6 +11,7 @@ import type {
 import { CliLoginAttempt, ProviderLoginError, type CliLoginSpec } from "./login.js";
 import { installProvider, minimumVersion, uninstallProvider } from "./profiled.js";
 import type { SessionHomes } from "./external-sessions.js";
+import type { ProviderAccountInfo } from "../../protocol/src/provider-login.js";
 import type { McpEndpoint, ProviderAdapter, ProviderLoginAttempt, ProviderRuntime, SendTurnInput, StartSessionContext } from "./types.js";
 
 export const cliEnvironment = (): string => process.platform === "win32" ? "Windows" : "WSL/Linux";
@@ -117,8 +118,14 @@ export abstract class BaseCliAdapter implements ProviderAdapter {
     const args = (this.constructor as { logoutArgs?: string[] }).logoutArgs;
     if (!args) throw new ProviderLoginError(`${this.id} has no way to sign out from here.`);
     const result = await execCli(this.probe().command, args, this.env, 15_000);
-    if (result.code !== 0) throw new ProviderLoginError("Could not sign out. Try again, or sign out in the provider's own settings.");
+    if (result.code !== 0) throw new ProviderLoginError("Could not sign out. Try again.");
     this.invalidateDetection();
+  }
+
+  async accountInfo(): Promise<ProviderAccountInfo | undefined> {
+    const { status } = await this.detect(true);
+    if (status === "ready") return { state: "signed_in" };
+    if (status === "login_required") return { state: "signed_out" };
   }
 
   /** Asks whether the CLI is installed and signed in; adapters that can ask the provider more directly override this. */

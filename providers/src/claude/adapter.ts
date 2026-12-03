@@ -12,6 +12,7 @@ import type {
 } from "../../../protocol/src/index.js";
 import { BaseCliAdapter, cliEnvironment, execCli, type CliProbe } from "../base.js";
 import type { CliLoginSpec } from "../login.js";
+import type { ProviderAccountInfo } from "../../../protocol/src/provider-login.js";
 import type { TerminalAgentSpec } from "../terminal-agent.js";
 import { buildTurnPrompt, SYSTEM_PROMPT } from "../prompt.js";
 import { MCP_SERVER_NAME, type McpEndpoint, type ProviderModelCatalog, type SendTurnInput, type StartSessionContext } from "../types.js";
@@ -211,15 +212,35 @@ export class ClaudeAdapter extends BaseCliAdapter {
   protected override async checkLogin(
     command: string,
   ): Promise<{ status: ProviderConnectionStatus; hint: string | null }> {
-    const result = await execCli(command, ["auth", "status"], this.env);
-    try {
-      const parsed = JSON.parse(result.stdout) as { loggedIn?: boolean };
-      if (parsed.loggedIn) return { status: "ready", hint: null };
-    } catch {
-      /* fall through */
-    }
-    if (this.env.ANTHROPIC_API_KEY) return { status: "ready", hint: null };
+    if ((await this.readAuth(command))?.loggedIn || this.env.ANTHROPIC_API_KEY) return { status: "ready", hint: null };
     return { status: "login_required", hint: `Run \`claude\` on ${cliEnvironment()} and complete /login, then retry.` };
+  }
+
+  private async readAuth(command: string) {
+    const result = await execCli(command, ["auth", "status", "--json"], this.env);
+    try {
+      const auth: { loggedIn?: boolean; authMethod?: string; email?: string; orgName?: string; subscriptionType?: string } = JSON.parse(result.stdout);
+      if (typeof auth?.loggedIn === "boolean") return auth;
+    } catch {
+      // CLI diagnostics can use plain text.
+    }
+  }
+
+  override async accountInfo(): Promise<ProviderAccountInfo | undefined> {
+    const auth = await this.readAuth(this.command);
+    if (!auth?.loggedIn && !this.env.ANTHROPIC_API_KEY) return auth ? { state: "signed_out" } : undefined;
+    const method = {
+      api_key: "API key",
+      api_key_helper: "API key helper",
+      oauth_token: "OAuth token",
+      third_party: "External credentials",
+    }[auth?.authMethod ?? ""];
+    return {
+      state: "signed_in",
+      details: [auth?.email, auth?.orgName, auth?.subscriptionType, method ?? (this.env.ANTHROPIC_API_KEY ? "API key" : undefined)]
+        .filter((value): value is string => typeof value === "string" && value.length > 0),
+      canLogout: Boolean(auth?.loggedIn && (!method || auth.email)),
+    };
   }
 
   /**

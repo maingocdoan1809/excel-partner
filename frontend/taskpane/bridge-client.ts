@@ -27,7 +27,7 @@ import {
 import { activeHost, detectHost } from "./host/index.js";
 import { approvalDetail, authorizeSkillScript, describeSiteKnowledgeApproval, describeTestBrowserApproval, executeWithPermission, type PermissionMode, type SiteKnowledgeApproval, type TestBrowserApproval } from "./permissions.js";
 import { DEFAULT_PROVIDER } from "../../protocol/src/providers.js";
-import type { LoginAccount, LoginChoice, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
+import type { LoginAccount, LoginChoice, ProviderAccountInfo, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
 
 export type BridgeState = "idle" | "connecting" | "open" | "closed";
 export interface WorkspaceRoot { path: string; name: string; isDefault: boolean; removable: boolean }
@@ -353,6 +353,11 @@ export class BridgeClient {
   /** The accounts a provider lets the person choose from. The first call can take a few seconds. */
   async loginAccounts(provider: ProviderId): Promise<LoginAccount[]> {
     return (await this.sessionFetch<{ accounts: LoginAccount[] }>(`/session/provider-login?provider=${encodeURIComponent(provider)}&accounts=1`)).accounts;
+  }
+
+  async providerAccount(provider: ProviderId, signal: AbortSignal): Promise<ProviderAccountInfo | null> {
+    return (await this.sessionFetch<{ info: ProviderAccountInfo | null }>(
+      `/session/provider-login?provider=${encodeURIComponent(provider)}&details=1`, { signal })).info;
   }
 
   /** Signs the provider out. `accountId` names the account for providers that list them. */

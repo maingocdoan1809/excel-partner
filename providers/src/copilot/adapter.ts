@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { CopilotClient } from "@github/copilot-sdk";
 import { exposedToolNamesForHost, hostFromEnv, toolGroupsFromEnv } from "../../../protocol/src/index.js";
 import { TokenUsageSchema } from "../../../protocol/src/usage.js";
 import { CumulativeUsage } from "../usage.js";
@@ -18,6 +19,7 @@ import type {
 import { acpPermissionOutcome, contentText, toolNameOf } from "../acp.js";
 import { AsyncQueue } from "../async-queue.js";
 import { BaseCliAdapter, cliEnvironment, execCli, extractVersion, type CliProbe } from "../base.js";
+import type { ProviderAccountInfo } from "../../../protocol/src/provider-login.js";
 import { ProviderLoginError, type CliLoginSpec } from "../login.js";
 import { mcpAddRemove, type TerminalAgentSpec } from "../terminal-agent.js";
 import { JsonRpcPeer } from "../jsonrpc.js";
@@ -122,7 +124,7 @@ export class CopilotAdapter extends BaseCliAdapter {
     explicitToolNames: true,
     credits: true,
     loginKind: "device",
-    logout: false,
+    logout: true,
     liveModel: true,
     liveEffort: true,
     importSessions: true,
@@ -145,24 +147,79 @@ export class CopilotAdapter extends BaseCliAdapter {
     };
   }
 
-  /** The SDK knows for certain whether the CLI is signed in; `checkLogin` can only look for the usual signs of it. */
-  protected override async verifySignedIn(): Promise<void> {
+  private async withAuthClient<T>(run: (client: CopilotClient) => Promise<T>): Promise<T> {
     const { CopilotClient, RuntimeConnection } = await import("@github/copilot-sdk");
     const client = new CopilotClient({
       connection: RuntimeConnection.forStdio({ path: resolveCopilotPath(this.command, this.env), args: ["--no-custom-instructions", "--disable-builtin-mcps"] }),
-      env: this.env, logLevel: "error",
+      workingDirectory: ensureWorkspaceDir(), env: this.env, logLevel: "error",
     });
     try {
       await client.start();
-      if ((await client.getAuthStatus()).isAuthenticated !== true) throw new ProviderLoginError("authentication required");
+      return await run(client);
     } finally {
       await client.stop().catch(() => {});
+    }
+  }
+
+  private readAuth() { return this.withAuthClient(client => client.getAuthStatus()); }
+
+  protected override async verifySignedIn(): Promise<void> {
+    if (!(await this.readAuth()).isAuthenticated) throw new ProviderLoginError("authentication required");
+  }
+
+  override async accountInfo(): Promise<ProviderAccountInfo> {
+    const auth = await this.readAuth();
+    if (!auth.isAuthenticated) return { state: "signed_out", canLogout: false };
+    const method = {
+      user: undefined, env: "Environment token", "gh-cli": "GitHub CLI", hmac: "HMAC",
+      "api-key": "API key", token: "External token",
+    }[auth.authType ?? "user"];
+    let host: string | undefined;
+    if (auth.host) {
+      try { host = new URL(auth.host.includes("://") ? auth.host : `https://${auth.host}`).host; }
+      catch { /* The host is optional display metadata. */ }
+    }
+    return {
+      state: "signed_in",
+      details: [auth.login, host, method].filter((value): value is string => Boolean(value)),
+      canLogout: auth.authType === "user" || !auth.authType,
+    };
+  }
+
+  override async logout(): Promise<void> {
+    try {
+      const before = await this.withAuthClient(async client => {
+        const status = await client.getAuthStatus();
+        if (!status.isAuthenticated) return;
+        if (status.authType && status.authType !== "user") throw new ProviderLoginError("Copilot is using credentials supplied outside its CLI account.");
+        const { authInfo } = await client.rpc.account.getCurrentAuth();
+        if (authInfo?.type !== "user") throw new ProviderLoginError("Could not identify the active Copilot account. Try again.");
+        const { host, login } = authInfo;
+        await client.rpc.account.logout({ authInfo: { type: "user", host, login } });
+        return status;
+      });
+      if (!before) return;
+      const after = await this.readAuth();
+      if (after.isAuthenticated && after.authType === before.authType && after.login === before.login && after.host === before.host) {
+        throw new ProviderLoginError("Copilot is still signed in. Try signing out again.");
+      }
+    } catch (error) {
+      if (error instanceof ProviderLoginError) throw error;
+      throw new ProviderLoginError("Could not sign out of Copilot. Try again.");
+    } finally {
+      this.invalidateDetection();
     }
   }
 
   protected override async checkLogin(
     _command: string,
   ): Promise<{ status: ProviderConnectionStatus; hint: string | null }> {
+    try {
+      if ((await this.readAuth()).isAuthenticated) return { status: "ready", hint: null };
+      return { status: "login_required", hint: `Run \`copilot login\` on ${cliEnvironment()}, then retry.` };
+    } catch {
+      // The ACP path can still work when the SDK transport is unavailable.
+    }
     // The Copilot CLI has no `auth status`; its login is either a stored
     // token or a GitHub token in the environment / `gh`. Accept those signals
     // and otherwise let the first turn surface an auth error precisely.

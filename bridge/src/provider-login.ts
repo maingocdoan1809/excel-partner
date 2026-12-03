@@ -6,15 +6,26 @@ import type { ProviderLoginAttempt } from "../../providers/src/types.js";
 
 export { ProviderLoginError };
 
-interface Entry { provider: ProviderId; attempt: ProviderLoginAttempt }
+interface Entry { provider: ProviderId; attempt: ProviderLoginAttempt; reported?: boolean }
 
 /** Keeps one sign-in per pane window and lets only one window sign in at a time. The provider does the signing in. */
 export class ProviderLoginManager {
   private readonly entries = new Map<string, Entry>();
+  private signingOut: ProviderId | null = null;
 
   constructor(private readonly providers: ProviderRegistry) {}
 
-  get isBusy(): boolean { return [...this.entries.values()].some(entry => this.isActive(entry)); }
+  get isBusy(): boolean { return this.signingOut !== null || [...this.entries.values()].some(entry => this.isActive(entry)); }
+
+  isSigningOut(provider: ProviderId): boolean { return this.signingOut === provider; }
+
+  /** A completed attempt may be polled more than once. Refresh runtimes once per attempt. */
+  takeSuccess(sessionId: string, provider: ProviderId): boolean {
+    const entry = this.entries.get(sessionId);
+    if (!entry || entry.provider !== provider || entry.reported || entry.attempt.status().state !== "success") return false;
+    entry.reported = true;
+    return true;
+  }
 
   status(sessionId: string, provider: ProviderId = DEFAULT_PROVIDER, fresh = false): ProviderLoginStatus {
     const entry = this.entries.get(sessionId);
@@ -34,14 +45,23 @@ export class ProviderLoginManager {
   }
 
   /** Signs the provider out, unless a sign-in is going on. */
-  async logout(provider: ProviderId, accountId?: string): Promise<void> {
+  async logout(provider: ProviderId, accountId?: string, refresh?: () => Promise<void>): Promise<void> {
+    if (this.signingOut !== null) throw new ProviderLoginError("Finish signing out first.");
     if (this.isBusy) throw new ProviderLoginError("Finish or cancel the sign-in first.");
     const adapter = this.providers.get(provider);
     if (!adapter) throw new ProviderLoginError("That provider is not available.");
-    await adapter.logout(accountId);
+    this.signingOut = provider;
+    try {
+      await adapter.logout(accountId);
+      for (const [sessionId, entry] of this.entries) if (entry.provider === provider) this.entries.delete(sessionId);
+      await refresh?.();
+    } finally {
+      this.signingOut = null;
+    }
   }
 
   start(sessionId: string, provider: ProviderId = DEFAULT_PROVIDER, choice?: LoginChoice): ProviderLoginStatus {
+    if (this.signingOut !== null) throw new ProviderLoginError("Finish signing out first.");
     for (const [owner, entry] of this.entries) {
       if (!this.isActive(entry)) continue;
       if (owner !== sessionId) throw new ProviderLoginError("Another window is signing in. Finish or cancel that session first.");

@@ -178,6 +178,10 @@ body.settings-active .settings-panel { padding: 0; }
 .provider-status { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .provider-status[data-state="ready"] { color: var(--ok); font-weight: 600; }
 .provider-status[data-state="login_required"], .provider-status[data-state="error"], .provider-status[data-state="not_installed"] { color: var(--error); }
+.provider-auth { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 8px; overflow-wrap: anywhere; }
+.provider-auth p { margin: 0; min-width: 0; }
+.provider-accounts { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.provider-accounts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: 12px; overflow-wrap: anywhere; }
 .settings-tools { margin: 0; }
 .settings-tools .settings-toggle { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
 .settings-toggle input { appearance: none; flex: 0 0 34px; width: 34px; height: 20px; margin: 0; padding: 2px; border: 1px solid var(--field); border-radius: 12px; background: var(--blue-200); cursor: pointer; transition: background .15s; }

@@ -32,7 +32,7 @@ export class OpenCodeAuthError extends ProviderLoginError {}
 const IDLE_MS = 10 * 60_000;
 /** The code OpenCode prints for a device sign-in, for example `Enter code: ABCD-EFGH`. */
 const DEVICE_CODE = /code[:\s]+([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})+)\b/i;
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+export const SAFE_OPENCODE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 /** Listed first, in this order, because most people come for one of them. */
 const POPULAR = ["openai", "github-copilot", "anthropic", "google", "openrouter", "opencode"];
 
@@ -194,8 +194,8 @@ export class OpenCodeAuthServer implements OpenCodeAuthApi {
 
 /** Checks what the person picked before anything is started. */
 function parseChoice(choice: LoginChoice): { accountId: string; method: number; inputs: Record<string, string>; key?: string } {
-  if (!SAFE_ID.test(choice.accountId) || !Number.isInteger(choice.method) || choice.method < 0 || choice.method > 50) throw new ProviderLoginError("Choose an account to sign in with.");
-  const inputs = Object.fromEntries(Object.entries(choice.inputs ?? {}).filter(([key, value]) => SAFE_ID.test(key) && typeof value === "string" && value.length <= 400));
+  if (!SAFE_OPENCODE_ID.test(choice.accountId) || !Number.isInteger(choice.method) || choice.method < 0 || choice.method > 50) throw new ProviderLoginError("Choose an account to sign in with.");
+  const inputs = Object.fromEntries(Object.entries(choice.inputs ?? {}).filter(([key, value]) => SAFE_OPENCODE_ID.test(key) && typeof value === "string" && value.length <= 400));
   const key = typeof choice.key === "string" ? choice.key.trim() : undefined;
   if (key !== undefined && (key.length < 1 || key.length > 4096 || /[\u0000-\u001f\u007f]/.test(key))) throw new ProviderLoginError("That does not look like an API key. Copy it again.");
   return { accountId: choice.accountId, method: choice.method, inputs, ...(key === undefined ? {} : { key }) };

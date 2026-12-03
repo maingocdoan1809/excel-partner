@@ -7,17 +7,28 @@ import { OpencodeAdapter } from "../providers/src/opencode/adapter.js";
 import { ProviderLoginError } from "../providers/src/login.js";
 import type { ProviderAdapter, ProviderRuntime } from "../providers/src/types.js";
 
-const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
+const { spawnMock, authStatus, currentAuth, logoutAccount } = vi.hoisted(() => ({
+  spawnMock: vi.fn(), authStatus: vi.fn(), currentAuth: vi.fn(), logoutAccount: vi.fn(),
+}));
 vi.mock("cross-spawn", () => ({ default: spawnMock }));
+vi.mock("@github/copilot-sdk", () => ({
+  RuntimeConnection: { forStdio: vi.fn() },
+  CopilotClient: class {
+    async start() {}
+    getAuthStatus = authStatus;
+    rpc = { account: { getCurrentAuth: currentAuth, logout: logoutAccount } };
+    async stop() {}
+  },
+}));
 
 /** A CLI that finishes at once with the given exit code. */
-function finishing(code: number) {
-  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null, exitCode: null, signalCode: null, kill: vi.fn() });
-  queueMicrotask(() => child.emit("close", code));
+function finishing(code: number, stdout = "") {
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: null, exitCode: null, signalCode: null, kill: vi.fn(), unref: vi.fn() });
+  queueMicrotask(() => { child.stdout.emit("data", Buffer.from(stdout)); child.emit("close", code); });
   return child;
 }
-const adapter = (kind: new (runtime: ProviderRuntime) => ProviderAdapter, binVar: string) =>
-  new kind({ env: { [binVar]: "logout-test" }, bridgeUrl: "", mcp: { command: "", args: [] }, logger: { debug() {}, warn() {} } });
+const adapter = (kind: new (runtime: ProviderRuntime) => ProviderAdapter, binVar: string, env: NodeJS.ProcessEnv = {}) =>
+  new kind({ env: { [binVar]: "logout-test", ...env }, bridgeUrl: "", mcp: { command: "", args: [] }, logger: { debug() {}, warn() {} } });
 
 describe("signing a provider out", () => {
   beforeEach(() => spawnMock.mockReset().mockImplementation(() => finishing(0)));
@@ -52,10 +63,43 @@ describe("signing a provider out", () => {
     expect(service.closed).toBe(true);
   });
 
-  it("Copilot has no sign-out command, and says so in its capabilities", async () => {
-    expect(CopilotAdapter.capabilities.logout).toBe(false);
-    await expect(adapter(CopilotAdapter, "COPILOT_BIN").logout()).rejects.toBeInstanceOf(ProviderLoginError);
-    expect(spawnMock).not.toHaveBeenCalled();
-    expect([ClaudeAdapter, CodexAdapter, OpencodeAdapter].every(kind => kind.capabilities.logout)).toBe(true);
+  it.each([true, false])("Copilot signs out the active account over RPC and checks the result (signed out: %s)", async removed => {
+    expect(CopilotAdapter.capabilities.logout).toBe(true);
+    const signedIn = { isAuthenticated: true, authType: "user", login: "fixture", host: "github.com" };
+    authStatus.mockReset().mockResolvedValueOnce(signedIn).mockResolvedValueOnce(removed ? { isAuthenticated: false } : signedIn);
+    const authInfo = { type: "user", login: "fixture", host: "https://github.com" };
+    currentAuth.mockReset().mockResolvedValue({ authInfo: { ...authInfo, copilotUser: {} } });
+    logoutAccount.mockReset().mockResolvedValue({ hasMoreUsers: false });
+    const operation = adapter(CopilotAdapter, "COPILOT_BIN", { COPILOT_BIN: process.execPath }).logout();
+    if (removed) await operation;
+    else await expect(operation).rejects.toThrow("Copilot is still signed in");
+    expect(logoutAccount).toHaveBeenCalledOnce();
+    expect(logoutAccount).toHaveBeenCalledWith({ authInfo });
+    expect(authStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not try to remove external Copilot credentials", async () => {
+    authStatus.mockReset().mockResolvedValue({ isAuthenticated: true, authType: "env" });
+    logoutAccount.mockClear();
+    await expect(adapter(CopilotAdapter, "COPILOT_BIN", { COPILOT_BIN: process.execPath }).logout()).rejects.toThrow("credentials supplied outside its CLI account");
+    expect(logoutAccount).not.toHaveBeenCalled();
+  });
+
+  it("OpenCode only offers logout for stored credentials", async () => {
+    const opencode = adapter(OpencodeAdapter, "OPENCODE_BIN");
+    const catalog = vi.fn(async () => [
+      { id: "github-copilot", name: "GitHub Copilot", connected: true, methods: [] },
+      { id: "anthropic", name: "Anthropic", connected: true, methods: [] },
+      { id: "opencode", name: "OpenCode Zen", connected: true, methods: [] },
+    ]);
+    Object.assign(opencode, { auth: { closed: false, catalog } });
+    spawnMock.mockImplementation(() => finishing(0, "T  Credentials\n•  GitHub Copilot oauth\n—  1 credential\n\nT  Environment\n•  Anthropic ANTHROPIC_API_KEY\n—  1 environment variable\n"));
+    expect(await opencode.accountInfo?.()).toMatchObject({ state: "signed_in", accounts: [
+      { name: "GitHub Copilot", detail: "OAuth", logoutId: "github-copilot" },
+      { name: "Anthropic", detail: "Environment credentials" },
+    ] });
+    expect((await opencode.loginAccounts?.())?.map(item => item.canLogout)).toEqual([true, false, false]);
+    spawnMock.mockImplementation(() => finishing(0, "┌  Credentials\n└  0 credentials\n"));
+    expect(await opencode.accountInfo?.()).toMatchObject({ state: "ready", accounts: [] });
   });
 });

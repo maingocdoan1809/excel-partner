@@ -102,7 +102,7 @@ describe("account chooser in the pane", () => {
     expect(el("login-continue").hidden).toBe(false);
   });
 
-  it("offers to sign out of an account that is signed in, after asking, and only that one", async () => {
+  it("signs out only the selected connected account on click", async () => {
     const { client } = open();
     el("panel-login").hidden = false;
     await vi.waitFor(() => expect(el("login-account-form").hidden).toBe(false));
@@ -110,7 +110,6 @@ describe("account chooser in the pane", () => {
     change(el("login-account-provider"), "github-copilot");
     expect(el("login-account-logout").hidden).toBe(false);
     el("login-account-logout").click();
-    document.querySelector<HTMLButtonElement>("[data-confirm-accept]")!.click();
     await vi.waitFor(() => expect(client.providerLogout).toHaveBeenCalledWith("opencode", "github-copilot"));
     await vi.waitFor(() => expect(client.loginAccounts).toHaveBeenCalledTimes(2));
   });

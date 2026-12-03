@@ -8,7 +8,7 @@ import type {
 } from "../../protocol/src/index.js";
 import type { ProviderOption } from "../../protocol/src/provider-options.js";
 import type { ExternalSessionSummary, ImportedSession } from "../../protocol/src/external-sessions.js";
-import type { LoginAccount, LoginChoice, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
+import type { LoginAccount, LoginChoice, ProviderAccountInfo, ProviderLoginStatus } from "../../protocol/src/provider-login.js";
 
 /**
  * Everything an adapter needs to launch its CLI wired to the local Excel MCP
@@ -128,6 +128,8 @@ export interface ProviderAdapter {
   uninstall(): Promise<void>;
   /** Signs the CLI out (`accountId` names which account, for providers that list them). Rejects when the provider has no sign-out. */
   logout(accountId?: string): Promise<void>;
+  /** Display metadata from the same CLI/profile used for chat. */
+  accountInfo?(): Promise<ProviderAccountInfo | undefined>;
   /** The accounts to choose from; only providers whose login kind is `account`. */
   loginAccounts?(): Promise<LoginAccount[]>;
   /** Settings the CLI offers for this session beyond model and effort (a mode, for example), as it last reported them. */

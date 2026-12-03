@@ -76,7 +76,11 @@
                   <select id="provider-select" class="theme-select"><option value="claude">Claude Code</option><option value="copilot">GitHub Copilot</option><option value="codex">Codex</option><option value="opencode">OpenCode</option><option value="antigravity">Antigravity</option></select>
                 </div>
                 <p id="provider-hint" class="settings-description"></p>
-                <p id="provider-status" class="provider-status" role="status" aria-live="polite"></p>
+                <div class="provider-auth" role="status" aria-live="polite">
+                  <p id="provider-status" class="provider-status"></p>
+                  <p id="provider-account-details" class="settings-description" hidden></p>
+                </div>
+                <ul id="provider-accounts" class="provider-accounts" aria-label="Connected services" hidden></ul>
                 <button id="menu-login" type="button" class="secondary settings-account">Sign in to GitHub Copilot</button>
                 <button id="menu-logout" type="button" class="secondary settings-account" hidden>Sign out</button>
               </section>

@@ -22,6 +22,7 @@ import type { UsageRecord, UsageStore } from "./usage.js";
 
 export interface TurnRunnerDeps {
   isUpdating?: () => boolean;
+  isSigningOut?: (provider: ProviderId) => boolean;
   config: BridgeConfig;
   logger: Logger;
   providers: ProviderRegistry;
@@ -105,7 +106,7 @@ export class TurnRunner {
 
   /** Open the provider's runtime now so the next prompt finds it ready. Never throws: a prompt that needs the runtime reports its own failure. */
   async warm(session: WorkbookSession, input: RuntimeInput): Promise<void> {
-    if (!session.provider || session.isBusy || this.deps.isUpdating?.()) return;
+    if (!session.provider || session.isBusy || this.deps.isUpdating?.() || this.deps.isSigningOut?.(session.provider)) return;
     const adapter = this.deps.providers.get(session.provider);
     if (!adapter) return;
     this.lastInputs.set(session, input);
@@ -219,6 +220,12 @@ export class TurnRunner {
         code: "busy",
         message: "another turn is already running for this workbook",
       });
+    }
+    if (this.deps.isSigningOut?.(session.provider)) {
+      if (delegationId) delegations.decline(session, delegationId, "The provider is signing out.");
+      session.send({ type: "error", requestId, code: "busy", message: "Finish signing out before sending a new message." });
+      session.send({ type: "turn_finished", requestId, reason: "error" });
+      return;
     }
 
     if (attachmentIds !== undefined && (!Array.isArray(attachmentIds) || attachmentIds.length > 10 || attachmentIds.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)))) {
@@ -436,12 +443,12 @@ export class TurnRunner {
     watchdog.unref();
   }
 
-  async closeProviderProcess(session: WorkbookSession, reason: string): Promise<void> {
+  async closeProviderProcess(session: WorkbookSession, reason: string, preserveConversation = false): Promise<void> {
     if (session.activeRequestId) session.takeFollowups(session.activeRequestId, "next_turn");
     session.abortTurn();
     session.activeRequestId = null;
     this.warming.get(session.id)?.controller.abort();
     this.warming.delete(session.id);
-    await this.deps.providerSessions.close(session, reason);
+    await this.deps.providerSessions.close(session, reason, preserveConversation);
   }
 }

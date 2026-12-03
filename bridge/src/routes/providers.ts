@@ -5,7 +5,7 @@ import { normalizeCommands } from "../../../providers/src/commands.js";
 import type { ProviderRegistry } from "../../../providers/src/registry.js";
 import { connectedSession, readBody, sendJson } from "../http-util.js";
 import type { Logger } from "../logger.js";
-import type { LoginChoice } from "../../../protocol/src/provider-login.js";
+import type { LoginChoice, ProviderLoginStatus } from "../../../protocol/src/provider-login.js";
 import { ProviderLoginError, type ProviderLoginManager } from "../provider-login.js";
 import type { WorkbookSessions } from "../workbook-sessions.js";
 import type { UsageStore } from "../usage.js";
@@ -16,6 +16,7 @@ export interface ProviderRouteDeps {
   logins: ProviderLoginManager;
   usage: UsageStore;
   logger: Logger;
+  refreshAuthentication(provider: ProviderId): Promise<void>;
   /** Providers the admin policy turns off: no sign-in, models or commands for them. */
   disabled?: readonly ProviderId[];
 }
@@ -44,10 +45,20 @@ export class ProviderRoutes {
         return sendJson(res, 503, { error: error instanceof ProviderLoginError ? error.message : "Could not load the accounts. Try again." });
       }
     }
-    if (req.method === "GET") {
-      const status = logins.status(session.id, provider, query.get("fresh") === "1");
-      if (status.state === "success") providers.invalidateModels(provider);
+    if (req.method === "GET" && query.get("details") === "1") {
+      try {
+        const info = await providers.get(provider)?.accountInfo?.();
+        return sendJson(res, 200, { info: info ?? null });
+      } catch {
+        return sendJson(res, 503, { error: "Could not check the account. Try again." });
+      }
+    }
+    const reply = async (status: ProviderLoginStatus) => {
+      if (status.state === "success" && logins.takeSuccess(session.id, provider)) await this.deps.refreshAuthentication(provider);
       return sendJson(res, 200, status);
+    };
+    if (req.method === "GET") {
+      return reply(logins.status(session.id, provider, query.get("fresh") === "1"));
     }
     if (req.method === "DELETE") return sendJson(res, 200, logins.cancel(session.id));
     if (req.method !== "POST" && req.method !== "PUT") return sendJson(res, 405, { error: "method_not_allowed" });
@@ -55,10 +66,10 @@ export class ProviderRoutes {
     try {
       if (req.method === "PUT") {
         const body = JSON.parse(await readBody(req, 4096) || "{}") as { code?: unknown };
-        return sendJson(res, 200, logins.submitCode(session.id, typeof body.code === "string" ? body.code : ""));
+        return reply(logins.submitCode(session.id, typeof body.code === "string" ? body.code : ""));
       }
       const body = JSON.parse(await readBody(req, 16_384) || "{}") as Partial<LoginChoice>;
-      return sendJson(res, 200, logins.start(session.id, provider, typeof body.accountId === "string" ? {
+      return reply(logins.start(session.id, provider, typeof body.accountId === "string" ? {
         accountId: body.accountId, method: typeof body.method === "number" ? body.method : -1,
         ...(body.inputs && typeof body.inputs === "object" ? { inputs: body.inputs } : {}), ...(typeof body.key === "string" ? { key: body.key } : {}),
       } : undefined));
@@ -80,8 +91,12 @@ export class ProviderRoutes {
     if (this.deps.disabled?.includes(parsed.data)) return sendJson(res, 403, DISABLED);
     try {
       const body = JSON.parse(await readBody(req, 4096) || "{}") as { accountId?: unknown };
-      await this.deps.logins.logout(parsed.data, typeof body.accountId === "string" ? body.accountId : undefined);
-      this.deps.providers.invalidateModels(parsed.data);
+      const provider = parsed.data;
+      if (session.isBusy || this.deps.sessions.list().some(other => other.provider === provider && other.isBusy)) {
+        return sendJson(res, 409, { error: "Wait for responses using this provider to finish before signing out." });
+      }
+      await this.deps.logins.logout(provider, typeof body.accountId === "string" ? body.accountId : undefined,
+        () => this.deps.refreshAuthentication(provider));
       return sendJson(res, 200, { ok: true });
     } catch (error) {
       if (error instanceof ProviderLoginError) return sendJson(res, 409, { error: error.message });

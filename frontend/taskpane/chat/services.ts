@@ -93,13 +93,10 @@ export const loginPanel = setupProviderLogin({
   onSuccess: (signedIn) => {
     providerPicker.signedIn(signedIn);
     if (app.provider !== signedIn) selectProvider(signedIn);
-    else {
-      app.client.setProvider(signedIn);
-      providerPicker.invalidateCatalog(signedIn);
-      void refreshModelCatalog(signedIn);
-    }
+    else providerPicker.refreshAfterAuth(signedIn);
     showPanel(null);
   },
+  onLogout: provider => providerPicker.refreshAfterAuth(provider),
 });
 export const loginInstall = setupProviderInstall({
   client: () => app.client,
@@ -150,6 +147,7 @@ export const { showPanel, openPanel, backFromPanel, openFloating, closeFloating,
   getProvider: () => app.provider, getProviderStatus: id => providerPicker.statusOf(id), getCapabilities: id => providerPicker.capabilitiesOf(id), elements: els, loginPanel, loginInstall,
   renderHistory: () => renderHistory(), renderChanges: () => renderChanges(), renderProviderMenu: () => renderProviderMenu(),
   openSettings: returning => {
+    void providerPicker.refreshAccount();
     void historyStorage.refresh();
     void systemPanel.refresh();
     void mcpSettings.refresh();
@@ -166,6 +164,7 @@ export const providerPicker = setupProviderPicker({
   getClient: () => app.client, getProvider: () => app.provider,
   setProvider: next => { app.provider = next; app.activeModel = undefined; providerOptions.clear(); },
   closeMenu, openPanel, startNewChat, refreshTools: () => toolSettings.refreshProvider(), append, elements: els,
+  isBusy: () => app.currentRequestId !== null,
 });
 export const toolSettings = setupToolSettings(() => providerPicker.capabilitiesOf(app.provider)?.nativeWebSearch ?? false);
 export const { renderProviderMenu, renderAuthNotice, selectProvider, renderModelPicker, refreshModelCatalog, saveModelChoice, chosenModel } = providerPicker;

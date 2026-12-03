@@ -8,6 +8,7 @@ import {
 } from "../../../protocol/src/index.js";
 import { AsyncQueue } from "../async-queue.js";
 import { BaseCliAdapter, cliEnvironment, execCli, type CliProbe } from "../base.js";
+import type { ProviderAccountInfo } from "../../../protocol/src/provider-login.js";
 import type { CliLoginSpec } from "../login.js";
 import { mcpAddRemove, type TerminalAgentSpec } from "../terminal-agent.js";
 import { JsonRpcPeer } from "../jsonrpc.js";
@@ -61,25 +62,44 @@ export class CodexAdapter extends BaseCliAdapter {
     } catch { /* The thread can be busy or the CLI may not implement thread/read. */ }
     return session.title;
   }
-  async listModels(): Promise<ProviderModelCatalog> {
-    const peer = new JsonRpcPeer({ command: this.env.CODEX_BIN ?? "codex", args: ["app-server"], env: this.env });
+  private async inspect<T>(method: string, params: object): Promise<T> {
+    const peer = new JsonRpcPeer({ command: this.probe().command, args: ["app-server"], env: this.env });
     try {
       await peer.request("initialize", {
         clientInfo: { name: "excel-ai-addin", title: "Excel AI Add-in", version: "0.1.0" },
         capabilities: null,
       }, 15_000);
       peer.notify("initialized");
-      const result = await peer.request<{
-        data?: Array<{ id?: string; model?: string; displayName?: string; hidden?: boolean; isDefault?: boolean }>;
-      }>("model/list", { limit: 100 }, 20_000);
-      const visible = (result.data ?? []).filter((item) => !item.hidden && (item.model || item.id));
-      return {
-        models: visible.map((item) => ({ id: (item.model || item.id)!, name: item.displayName || (item.model || item.id)! })),
-        defaultModelId: visible.find((item) => item.isDefault)?.model ?? null,
-      };
+      return await peer.request<T>(method, params, 20_000);
     } finally {
       await peer.close();
     }
+  }
+
+  async listModels(): Promise<ProviderModelCatalog> {
+    const result = await this.inspect<{
+      data?: Array<{ id?: string; model?: string; displayName?: string; hidden?: boolean; isDefault?: boolean }>;
+    }>("model/list", { limit: 100 });
+    const visible = (result.data ?? []).filter((item) => !item.hidden && (item.model || item.id));
+    return {
+      models: visible.map((item) => ({ id: (item.model || item.id)!, name: item.displayName || (item.model || item.id)! })),
+      defaultModelId: visible.find((item) => item.isDefault)?.model ?? null,
+    };
+  }
+
+  override async accountInfo(): Promise<ProviderAccountInfo> {
+    const { account, requiresOpenaiAuth } = await this.inspect<{
+      account: null | { type: "chatgpt"; email: string | null; planType: string }
+        | { type: "apiKey" } | { type: "amazonBedrock"; usesCodexManagedCredentials: boolean };
+      requiresOpenaiAuth: boolean;
+    }>("account/read", { refreshToken: false });
+    if (!account) return { state: requiresOpenaiAuth ? "signed_out" : "ready", canLogout: false };
+    if (account.type === "chatgpt") return { state: "signed_in", details: ["ChatGPT", ...(account.email ? [account.email] : []), account.planType] };
+    if (account.type === "apiKey") return { state: "signed_in", details: ["API key"] };
+    if (account.type === "amazonBedrock") return {
+      state: "signed_in", details: ["Amazon Bedrock"], canLogout: account.usesCodexManagedCredentials,
+    };
+    return { state: "ready", canLogout: false };
   }
   readonly id: ProviderId = "codex";
   static readonly login: CliLoginSpec = {

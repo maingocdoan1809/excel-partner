@@ -26,7 +26,17 @@ export interface LoginAccount {
   name: string;
   /** Has credentials already. */
   connected: boolean;
+  /** A stored credential can be removed by the CLI. */
+  canLogout?: boolean;
   methods: LoginMethod[];
+}
+
+/** Display metadata for the authenticated Settings route. */
+export interface ProviderAccountInfo {
+  state: "signed_in" | "signed_out" | "ready";
+  details?: string[];
+  canLogout?: boolean;
+  accounts?: { name: string; detail?: string; logoutId?: string }[];
 }
 
 /** What the person picked in the pane. `key` is passed straight to the provider and kept nowhere else. */

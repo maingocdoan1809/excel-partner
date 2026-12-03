@@ -1,8 +1,5 @@
 import { byId } from "../ui/dom.js";
 import type { ProviderId } from "../../../protocol/src/index.js";
-import { confirmAction } from "../ui/confirm-action.js";
-import { PROVIDER_NAMES } from "../ui/provider-picker.js";
-import { showToast } from "../ui/toast.js";
 import { setupUsagePopover } from "../ui/usage-popover.js";
 import type { PermissionMode } from "../permissions.js";
 import { atomicBadgeDeletion, fileMentionRanges } from "../ui/file-mentions.js";
@@ -50,16 +47,6 @@ export function bindListeners(): void {
     });
   });
   byId("menu-login").addEventListener("click", () => showPanel("login"));
-  byId("menu-logout").addEventListener("click", async () => {
-    const button = byId("menu-logout");
-    if (!await confirmAction(button.parentElement!, `Sign out of ${PROVIDER_NAMES[app.provider]}? You will need to sign in again to use it.`, "Sign out")) return;
-    try {
-      await app.client.providerLogout(app.provider);
-      app.client.setProvider(app.provider);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not sign out.");
-    }
-  });
   byId("provider-login-button").addEventListener("click", () => showPanel("login"));
   byId("new-chat-button").addEventListener("click", () => startNewChat());
   byId("tab-chat").addEventListener("click", () => showPanel(null));

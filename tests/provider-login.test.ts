@@ -116,4 +116,22 @@ describe("the bridge's sign-in manager", () => {
     expect(manager.status("window", "codex").state).toBe("idle");
     manager.dispose();
   });
+
+  it("keeps sign-out exclusive while the provider terminal is open", async () => {
+    const { manager, attempts, adapters } = setup();
+    manager.start("window", "copilot");
+    attempts[0]!.set({ state: "success" });
+    expect(manager.takeSuccess("window", "copilot")).toBe(true);
+    expect(manager.takeSuccess("window", "copilot")).toBe(false);
+    let close!: () => void;
+    adapters.get("copilot")!.logout.mockReturnValueOnce(new Promise<void>(resolve => { close = resolve; }));
+    const signOut = manager.logout("copilot");
+    expect(manager.isSigningOut("copilot")).toBe(true);
+    await expect(manager.logout("copilot")).rejects.toThrow("Finish signing out");
+    expect(() => manager.start("other", "claude")).toThrow("Finish signing out");
+    close();
+    await signOut;
+    expect(manager.isBusy).toBe(false);
+    expect(manager.status("window", "copilot").state).toBe("idle");
+  });
 });

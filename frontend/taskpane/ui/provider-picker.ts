@@ -1,7 +1,9 @@
 import { DEFAULT_PROVIDER, ProviderIdSchema, type ProviderCapabilities, type ProviderConnectionStatus, type ProviderDetection, type ProviderId } from "../../../protocol/src/index.js";
 import type { BridgeClient, ModelCatalog } from "../bridge-client.js";
+import type { ProviderAccountInfo } from "../../../protocol/src/provider-login.js";
 import { setupComposerMenu } from "./composer-menu.js";
 import { byId } from "./dom.js";
+import { showToast } from "./toast.js";
 import type { StoredMessage } from "./sessions.js";
 
 export const PROVIDER_KEY = "excelPartner.provider";
@@ -31,6 +33,7 @@ export interface ProviderPickerDeps {
   setProvider(provider: ProviderId): void;
   closeMenu(): void;
   openPanel(): string | null;
+  isBusy(): boolean;
   startNewChat(keepPanel: boolean): void;
   refreshTools(): void;
   append(message: StoredMessage): HTMLElement;
@@ -47,6 +50,11 @@ export function setupProviderPicker(deps: ProviderPickerDeps) {
   const providerStatuses = new Map<ProviderId, ProviderConnectionStatus>();
   const providerCapabilities = new Map<ProviderId, ProviderCapabilities>();
   const modelLoginRequired = new Set<ProviderId>();
+  const logoutButton = byId<HTMLButtonElement>("menu-logout");
+  const accountList = byId("provider-accounts");
+  let account: { provider: ProviderId; info: ProviderAccountInfo | null; error?: string } | undefined;
+  let accountRequest: { provider: ProviderId; controller: AbortController } | undefined;
+  let logoutPending: ProviderId | undefined;
   let modelPicker: ReturnType<typeof setupComposerMenu> | undefined;
 
   function renderProviderMenu(): void {
@@ -61,21 +69,108 @@ export function setupProviderPicker(deps: ProviderPickerDeps) {
     const provider = deps.getProvider();
     const status = providerStatuses.get(provider) ?? "unknown";
     const name = PROVIDER_NAMES[provider];
+    const info = account?.provider === provider ? account.info : null;
     const line = byId("provider-status");
-    line.dataset.state = status;
-    line.textContent = status === "ready" ? `✓ Signed in to ${name} and ready to use`
-      : status === "login_required" ? `Not signed in to ${name}`
-      : status === "not_installed" ? `${name} is not installed on this computer`
+    const signedIn = info?.state === "signed_in";
+    line.dataset.state = info?.state === "signed_out" ? "login_required" : signedIn ? "ready" : status;
+    line.textContent = status === "not_installed" ? `${name} is not installed on this computer`
+      : signedIn ? `✓ Signed in to ${name}`
+      : info?.state === "signed_out" || (!info && status === "login_required") ? `Not signed in to ${name}`
+      : info?.state === "ready" || status === "ready" ? `${name} is ready to use`
       : status === "error" ? `${name} has a problem. See the hint above`
       : `Checking ${name}…`;
-    // An account list has its own Sign out per account, inside the sign-in screen.
+    const details = byId("provider-account-details");
+    details.textContent = account?.provider === provider && account.error ? account.error : info?.details?.join(" · ") ?? "";
+    details.hidden = !details.textContent;
     const capabilities = providerCapabilities.get(provider);
-    byId("menu-logout").hidden = !(status === "ready" && capabilities?.logout && capabilities.loginKind !== "account");
-    byId("menu-logout").textContent = `Sign out of ${name}`;
-    byId("menu-login").textContent = status === "ready" ? `Sign in with another ${name} account`
+    logoutButton.hidden = !(signedIn && info.canLogout !== false && capabilities?.logout && capabilities.loginKind !== "account");
+    logoutButton.disabled = logoutPending !== undefined;
+    logoutButton.textContent = logoutPending === provider ? "Signing out…" : "Sign out";
+    accountList.replaceChildren(...(info?.accounts ?? []).map(item => {
+      const row = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = [item.name, item.detail].filter(Boolean).join(" · ");
+      row.append(label);
+      const id = item.logoutId;
+      if (id && capabilities?.logout) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = "Sign out";
+        button.setAttribute("aria-label", `Sign out of ${item.name}`);
+        button.disabled = logoutPending !== undefined;
+        button.addEventListener("click", () => void signOut(id));
+        row.append(button);
+      }
+      return row;
+    }));
+    accountList.hidden = !accountList.childElementCount;
+    byId<HTMLButtonElement>("menu-login").disabled = logoutPending !== undefined;
+    byId("menu-login").textContent = signedIn && capabilities?.loginKind === "account" ? "Manage connections"
+      : signedIn ? `Sign in with another ${name} account`
       : status === "not_installed" ? `Set up ${name}`
       : `Sign in to ${name}`;
   }
+
+  async function refreshAccount(): Promise<void> {
+    const provider = deps.getProvider();
+    if (deps.openPanel() !== "settings" || logoutPending === provider || accountRequest?.provider === provider) return;
+    accountRequest?.controller.abort();
+    accountRequest = undefined;
+    if (statusOf(provider) === "not_installed") {
+      account = undefined;
+      renderAccount();
+      return;
+    }
+    const request = { provider, controller: new AbortController() };
+    accountRequest = request;
+    try {
+      const info = await deps.getClient().providerAccount(provider, request.controller.signal);
+      if (accountRequest === request && provider === deps.getProvider()) account = { provider, info };
+    } catch {
+      if (accountRequest === request && provider === deps.getProvider()) account = { provider, info: null, error: "Account details unavailable." };
+    } finally {
+      if (accountRequest === request) {
+        accountRequest = undefined;
+        renderAccount();
+      }
+    }
+  }
+
+  function refreshAfterAuth(provider: ProviderId): void {
+    modelLoginRequired.delete(provider);
+    invalidateCatalog(provider);
+    if (provider !== deps.getProvider()) return;
+    if (account?.provider === provider) account = undefined;
+    if (accountRequest?.provider === provider) {
+      accountRequest.controller.abort();
+      accountRequest = undefined;
+    }
+    deps.getClient().setProvider(provider);
+    renderProviderMenu();
+    renderModelPicker();
+    void refreshModelCatalog(provider);
+    void refreshAccount();
+  }
+
+  async function signOut(accountId?: string): Promise<void> {
+    if (logoutPending) return;
+    const provider = deps.getProvider();
+    if (deps.isBusy()) { showToast("Stop the current response before signing out."); return; }
+    logoutPending = provider;
+    renderAccount();
+    try {
+      await deps.getClient().providerLogout(provider, accountId);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not sign out.");
+    } finally {
+      logoutPending = undefined;
+      refreshAfterAuth(provider);
+      renderAccount();
+    }
+  }
+
+  logoutButton.addEventListener("click", () => void signOut());
 
   /** What the provider can do, known once the bridge has looked at it. */
   function capabilitiesOf(provider: ProviderId): ProviderCapabilities | undefined {
@@ -107,6 +202,7 @@ export function setupProviderPicker(deps: ProviderPickerDeps) {
     deps.startNewChat(deps.openPanel() === "settings");
     deps.getClient().setProvider(next);
     void refreshModelCatalog(next);
+    void refreshAccount();
   }
 
   function renderModelPicker(): void {
@@ -191,11 +287,12 @@ export function setupProviderPicker(deps: ProviderPickerDeps) {
     providerHints.set(id, `${detection.version ?? "not found"} · ${detection.status.replace("_", " ")}`);
     renderProviderMenu();
     renderAuthNotice();
+    if (id === deps.getProvider() && (account?.provider !== id || account.error || detection.status === "not_installed")) void refreshAccount();
     if (id === deps.getProvider() && detection.status === "error") {
       deps.append({ kind: "error", text: detection.hint ?? `${PROVIDER_NAMES[id]} is ${detection.status}.` });
     }
   }
 
   return { statusOf, capabilitiesOf, renderProviderMenu, renderAuthNotice, selectProvider, renderModelPicker, refreshModelCatalog, saveModelChoice, chosenModel,
-    setupModelPicker, requireLogin, signedIn, invalidateCatalog, onStatus };
+    setupModelPicker, requireLogin, signedIn, invalidateCatalog, refreshAccount, refreshAfterAuth, onStatus };
 }

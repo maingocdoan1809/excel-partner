@@ -9,7 +9,7 @@ vi.mock("../providers/src/jsonrpc.js", () => ({ JsonRpcPeer: class {
   alive = true;
   exit?: () => void;
   request = vi.fn(async (method: string, params: any) => {
-    if (method === "initialize") return { agentCapabilities: { sessionCapabilities: fake.resume ? { resume: {} } : {} } };
+    if (method === "initialize") return { agentCapabilities: { sessionCapabilities: fake.resume ? { resume: {} } : {}, auth: { logout: {} } } };
     if (["session/new", "session/resume", "session/load"].includes(method)) {
       if (fake.fail) throw new Error(fake.fail);
       return { sessionId: "native-1", configOptions: [
@@ -45,9 +45,17 @@ beforeEach(() => { fake.peers.length = 0; fake.resume = true; fake.fail = ""; fa
 afterEach(async () => { await Promise.all(adapters.splice(0).map(a => a.dispose())); });
 
 describe("Antigravity through the existing provider contract", () => {
+  it("signs out through ACP using the profiled CLI", async () => {
+    await adapter().logout();
+    const peer = fake.peers[0];
+    expect(peer.options.args).toEqual(["acp", "--disable-telemetry", "--gemini_dir", "private-state"]);
+    expect(peer.request.mock.calls.map(([method]: string[]) => method)).toEqual(["initialize", "logout"]);
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
   it("registers the supplied MCP endpoint and keeps one runtime for successive turns", async () => {
     const a = adapter(), context = ctx(), id = await a.startSession(context), peer = fake.peers[0];
-    expect(peer.options).toMatchObject({ command: "agy-test", args: ["acp", "--disable-telemetry", "--gemini-dir", "private-state"], versionField: true });
+    expect(peer.options).toMatchObject({ command: "agy-test", args: ["acp", "--disable-telemetry", "--gemini_dir", "private-state"], versionField: true });
     expect(peer.request).toHaveBeenCalledWith("session/new", expect.objectContaining({ mcpServers: [{ type: "stdio", name: "excel", command: "node", args: ["mcp.js"], env: [{ name: "EXCEL_SESSION_TOKEN", value: "test-token" }, { name: "OFFICE_HOST", value: "word" }] }] }), 30_000);
     expect(peer.request).toHaveBeenCalledWith("session/set_mode", { sessionId: "native-1", modeId: "default" }, 15_000);
     expect(await collect(a.sendTurn(input(id)))).toContainEqual({ type: "message_completed", requestId: "r", text: "Hello" });
