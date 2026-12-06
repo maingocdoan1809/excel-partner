@@ -1,7 +1,7 @@
 import { PptToolInputSchemas } from "../../../../protocol/src/index.js";
 import { ToolFailure } from "../../executor/common.js";
 import type { HostAdapter } from "../../host/types.js";
-import { wpsApp } from "../api.js";
+import { readWpsDocumentName, wpsApp } from "../api.js";
 import { scriptTool } from "../script.js";
 import { SHARED_TOOLS, wpsToolRunner, type Handler } from "../tool-runner.js";
 import { addSlide, duplicateSlide, editSlideText, modifyPresentationStructure, moveSlide, setSlideNotes } from "./edit.js";
@@ -72,8 +72,8 @@ export const wpsPowerPointHost: HostAdapter = {
   writeTools: new Set(Object.keys(WRITE_TOOLS)),
   tools: Object.keys(TOOLS),
   readsLocalFiles: true,
-  execute: wpsToolRunner(TOOLS, PptToolInputSchemas),
-  readName: async () => { try { return String(presentation().Name ?? "") || null; } catch { return null; } },
+  execute: wpsToolRunner(TOOLS, PptToolInputSchemas, "powerpoint"),
+  readName: () => readWpsDocumentName("powerpoint"),
   readSelectionLabel: getPptSelectionLabel,
   hasSheets: false,
 };

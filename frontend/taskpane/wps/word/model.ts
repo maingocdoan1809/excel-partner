@@ -1,6 +1,6 @@
 import { ToolFailure } from "../../executor/common.js";
 import { headingLevelOf } from "../../executor/word/paragraphs.js";
-import { attempt, wpsApp, type WpsObject } from "../api.js";
+import { attempt, wpsPaneDocument, type WpsObject } from "../api.js";
 
 /** The VBA constants WPS Writer shares with Word (it does not export them to the page). */
 export const WD = {
@@ -8,7 +8,7 @@ export const WD = {
   listNone: 0,
 } as const;
 
-export const document = (): WpsObject => wpsApp().ActiveDocument;
+export const document = (): WpsObject => wpsPaneDocument.document("word");
 
 export interface ParagraphInfo {
   /** 0-based position among the paragraphs of the body, table cells included (the position Word's own tools use). */

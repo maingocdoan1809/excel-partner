@@ -10,7 +10,7 @@ const limits = { maxReadCells: 100, maxWriteCells: 100, maxSheets: 10, maxSelect
 interface Sent { tool: string; args: unknown }
 
 /** A pane that answers every tool_request itself: approvals with `approve`, reads with `reply`. */
-function attachPane(session: WorkbookSession, options: { approve?: boolean; reply?: (tool: string) => ToolResult } = {}) {
+function attachPane(session: WorkbookSession, options: { approve?: boolean; reply?: (tool: string, args: unknown) => ToolResult } = {}) {
   const sent: Sent[] = [];
   session.attachSocket({
     readyState: 1,
@@ -22,7 +22,7 @@ function attachPane(session: WorkbookSession, options: { approve?: boolean; repl
       sent.push({ tool: message.tool!, args: message.args });
       const result: ToolResult = message.tool!.startsWith("__authorize_")
         ? { ok: true, data: { approved: options.approve ?? true } }
-        : options.reply?.(message.tool!) ?? { ok: true, data: { from: session.fileId } };
+        : options.reply?.(message.tool!, message.args) ?? { ok: true, data: { from: session.fileId } };
       queueMicrotask(() => session.resolveTool(message.callId!, result));
     },
   } as unknown as WebSocket);
@@ -116,6 +116,35 @@ describe("files of different Office apps", () => {
     expect(() => parseToolInput("read_connected_file", { file: "f2", tool: "edit_doc_text" })).toThrow();
     expect(await read("excel", made.word.session.fileId, "read_doc_section", { count: 0 })).toMatchObject({ ok: false, error: { code: "invalid_arguments" } });
     expect(made.word.sent).toEqual([]);
+  });
+
+  it.each(["office", "wps"] as const)("returns a usable Word continuation and the nested schema in %s", async (runtime) => {
+    const { sessions, gateway, made, read } = office();
+    const word = sessions.create("conn-word-paged", { host: "word", runtime });
+    const sent = attachPane(word, {
+      reply: (_tool, args) => {
+        const page = args as { paragraph_index?: number };
+        return { ok: true, data: page.paragraph_index === undefined
+          ? { startIndex: 3, nextIndex: 5, sectionEndIndex: 7, truncated: true }
+          : { startIndex: 5, endIndex: 6, truncated: false } };
+      },
+    });
+    made.excel.session.beginTurn("req-1");
+    const invalid = await read("excel", word.fileId, "read_doc_section", { startIndex: 5 });
+    expect(invalid).toMatchObject({ ok: false, error: { code: "invalid_arguments", message: expect.stringContaining('"paragraph_index"') } });
+    expect(sent).toEqual([]);
+
+    const first = await read("excel", word.fileId, "read_doc_section", { heading: "Details", count: 2 });
+    const nextCall = { file: word.fileId, tool: "read_doc_section", arguments: { paragraph_index: 5, end_paragraph_index: 7, count: 2 } };
+    expect(first).toMatchObject({ ok: true, data: { nextCall } });
+    if (!first.ok) throw new Error(first.error.message);
+    const last = await gateway.invoke({ sessionId: made.excel.session.id, tool: "read_connected_file", args: (first.data as { nextCall: unknown }).nextCall });
+    expect(last).toMatchObject({ ok: true, data: { result: { endIndex: 6, truncated: false } } });
+    expect(last.ok && last.data).not.toHaveProperty("nextCall");
+    expect(sent.at(-1)).toEqual({ tool: nextCall.tool, args: nextCall.arguments });
+    const wholeDoc = await read("excel", word.fileId, "read_doc_section", { count: 2 });
+    expect(wholeDoc).toMatchObject({ ok: true, data: { nextCall: { ...nextCall, arguments: { paragraph_index: 5, count: 2 } } } });
+    expect(made.excel.sent.filter(message => message.tool === "__authorize_connected_file")).toHaveLength(1);
   });
 
   it("declines when the person says no, for any kind of file", async () => {

@@ -1,5 +1,5 @@
 import type { HostAdapter, RangePlace } from "../../host/types.js";
-import { wpsApp } from "../api.js";
+import { readWpsDocumentName, wpsApp, wpsPaneDocument } from "../api.js";
 import { SHARED_TOOLS, wpsToolRunner, type Handler } from "../tool-runner.js";
 import { formatRange } from "./format.js";
 import { findSheet, workbook, worksheets } from "./model.js";
@@ -73,6 +73,8 @@ const WRITE_TOOLS: Record<string, Handler> = {
 const TOOLS: Record<string, Handler> = { ...READ_TOOLS, ...WRITE_TOOLS };
 
 async function selectRange(target: RangePlace): Promise<void> {
+  if (!wpsPaneDocument.isActive("excel")) workbook()?.Activate();
+  if (!wpsPaneDocument.isActive("excel")) throw new Error("Activate this workbook in WPS to select a range.");
   if (target.sheet) {
     const sheet = findSheet(target.sheet);
     if (!sheet) throw new Error(`There is no sheet named "${target.sheet}" in this workbook.`);
@@ -88,8 +90,8 @@ export const wpsExcelHost: HostAdapter = {
   writeTools: new Set(Object.keys(WRITE_TOOLS)),
   tools: Object.keys(TOOLS),
   readsLocalFiles: true,
-  execute: wpsToolRunner(TOOLS),
-  readName: async () => { try { return String(workbook().Name) || null; } catch { return null; } },
+  execute: wpsToolRunner(TOOLS, undefined, "excel"),
+  readName: () => readWpsDocumentName("excel"),
   readSelectionLabel: getSelectionLabel,
   hasSheets: true,
   readSheetNames: async () => worksheets().map((sheet) => String(sheet.Name)),

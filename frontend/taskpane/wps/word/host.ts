@@ -1,6 +1,6 @@
 import { WordToolInputSchemas } from "../../../../protocol/src/index.js";
 import type { HostAdapter } from "../../host/types.js";
-import { wpsApp } from "../api.js";
+import { readWpsDocumentName, wpsApp } from "../api.js";
 import { scriptTool } from "../script.js";
 import { SHARED_TOOLS, wpsToolRunner, type Handler } from "../tool-runner.js";
 import { editDocParagraphs, editDocText } from "./edit.js";
@@ -65,8 +65,8 @@ export const wpsWordHost: HostAdapter = {
   writeTools: new Set(Object.keys(WRITE_TOOLS)),
   tools: Object.keys(TOOLS),
   readsLocalFiles: true,
-  execute: wpsToolRunner(TOOLS, WordToolInputSchemas),
-  readName: async () => { try { return String(document().Name ?? "") || null; } catch { return null; } },
+  execute: wpsToolRunner(TOOLS, WordToolInputSchemas, "word"),
+  readName: () => readWpsDocumentName("word"),
   readSelectionLabel: getWordSelectionLabel,
   hasSheets: false,
 };

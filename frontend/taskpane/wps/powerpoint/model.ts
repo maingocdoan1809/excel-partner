@@ -2,7 +2,7 @@ import { ToolFailure } from "../../executor/common.js";
 import { findTitleShape } from "../../executor/powerpoint/model.js";
 import { makeRef, normalizeText, parseShapeRef, slideNotFound } from "../../executor/powerpoint/util.js";
 import type { SlideSize } from "../../executor/powerpoint/ooxml.js";
-import { attempt, wpsApp, type WpsObject } from "../api.js";
+import { attempt, wpsPaneDocument, type WpsObject } from "../api.js";
 
 /** The VBA constants WPS Presentation shares with PowerPoint (it does not export them to the page). */
 export const PP = {
@@ -23,7 +23,7 @@ const PLACEHOLDER_TYPES: Record<number, string> = {
   10: "Media", 11: "OrgChart", 12: "Table", 13: "SlideNumber", 14: "Header", 15: "Footer", 16: "Date", 17: "VerticalContent", 18: "Image",
 };
 
-export const presentation = (): WpsObject => wpsApp().ActivePresentation;
+export const presentation = (): WpsObject => wpsPaneDocument.document("powerpoint");
 
 /** The slide size in points, or null when WPS does not say. */
 export function slideSize(): SlideSize | null {

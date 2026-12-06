@@ -45,12 +45,12 @@ export function toolCatalogChars(host: HostId, allowOfficeJs: boolean, capabilit
 
 /**
  * What to add to an `invalid_arguments` error so one retry fixes it: in lazy mode the schema of a tool the model was only
- * given a summary of. Empty when the model already had the schema (full mode, or a hot tool) or the tool is unknown.
+ * given a summary of, or for a nested tool whose schema is not in the caller's catalog.
  */
-export function schemaHintFor(host: HostId, allowOfficeJs: boolean, capabilities: ToolGroups, name: string): string {
-  if (capabilities.lazySchemas !== true) return "";
+export function schemaHintFor(host: HostId, allowOfficeJs: boolean, capabilities: ToolGroups, name: string, options?: { nested: true }): string {
+  if (!options?.nested && capabilities.lazySchemas !== true) return "";
   const tool = describableTools(host, allowOfficeJs, capabilities).find(candidate => candidate.name === name);
-  return tool && needsLookup(tool) ? ` Input schema of ${name}: ${JSON.stringify(tool.inputSchema)}` : "";
+  return tool && (options?.nested || needsLookup(tool)) ? ` Input schema of ${name}: ${JSON.stringify(tool.inputSchema)}` : "";
 }
 
 /** What to add to an `unknown_tool` error: the closest tool names, or where to find the list. */

@@ -19,6 +19,11 @@
 - **The tool catalog has a size budget per host** (`tests/catalog-budget.test.ts`).
 - **Fix:** the lockfile pinned `@github/copilot-sdk` 1.0.18 and `koffi` 3.2.1 while `package.json` asks for 1.0.34 and 3.3.6, so `npm ci` failed and the published shrinkwrap carried the old SDK. One lockfile (`npm-shrinkwrap.json`) remains.
 
+## 0.1.31
+
+- **Connected Files in WPS Office.** Each task pane stays tied to its workbook, document or presentation when you switch tabs. The list reflects Save As and removes closed files.
+- **Reading Word files across panes in Microsoft Office and WPS.** Connected Files returns a ready-to-use call for the next page of paragraphs. A paginated section stops at its heading boundary. Invalid arguments return the input schema for the target tool.
+
 ## 0.1.23
 
 ### Security

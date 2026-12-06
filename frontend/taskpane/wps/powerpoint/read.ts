@@ -3,7 +3,7 @@ import { ToolFailure } from "../../executor/common.js";
 import { TEXT_TYPES, findTitleShape, publicShape } from "../../executor/powerpoint/model.js";
 import { clip, normalizeText, round, slideNotFound } from "../../executor/powerpoint/util.js";
 import { describePptSelection } from "../../executor/powerpoint/selection.js";
-import { attempt, wpsApp, type WpsObject } from "../api.js";
+import { attempt, wpsApp, wpsPaneDocument, type WpsObject } from "../api.js";
 import { PP, notesOf, presentation, requireShape, requireSlide, shapeTypeOf, shapesOf, slideIdOf, slideIds, slideTitle, slides, textOf, type ShapeData } from "./model.js";
 
 /** Slides described one by one in get_presentation_metadata; bigger decks are listed by id only past this. */
@@ -80,7 +80,10 @@ export async function listLayouts(): Promise<unknown> {
 
 /** The slide the person is looking at, for tools whose `slide_id` is optional. */
 export function selectedSlideId(): string {
-  const view = attempt(() => wpsApp().ActiveWindow.View.Slide, null);
+  const view = attempt(() => {
+    const window = wpsPaneDocument.isActive("powerpoint") ? wpsApp().ActiveWindow : presentation().Windows.Item(1);
+    return window.View.Slide;
+  }, null);
   if (view) return slideIdOf(view);
   const first = slides()[0];
   if (!first) throw new ToolFailure("invalid_arguments", "the presentation has no slides");

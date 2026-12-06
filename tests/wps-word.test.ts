@@ -61,6 +61,11 @@ describe("reading", () => {
     expect(result.endIndex).toBe(6);
     expect(result.paragraphs.map((p: any) => p.text)).toEqual(["Details", "Facts", "Cats purr.", "The end"]);
     expect(result.paragraphs[0]).toMatchObject({ style: "Heading 1", heading_level: 1 });
+
+    const first = await data("read_doc_section", { heading: "Intro", count: 1 });
+    expect(first).toMatchObject({ nextIndex: 2, sectionEndIndex: 3, truncated: true });
+    const last = await data("read_doc_section", { paragraph_index: first.nextIndex, end_paragraph_index: first.sectionEndIndex });
+    expect(last).toMatchObject({ startIndex: 2, endIndex: 2, truncated: false });
   });
 
   it("says which headings exist when one is missing", async () => {

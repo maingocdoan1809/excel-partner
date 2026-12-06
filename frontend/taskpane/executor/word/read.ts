@@ -26,7 +26,7 @@ export async function readDocSection(input: ReadDocSectionInput): Promise<unknow
     if (info.length === 0) return { paragraphCount: 0, startIndex: 0, endIndex: -1, paragraphs: [], truncated: false, summary: "The document has no paragraphs." };
     const count = input.count ?? 40;
     let start = 0;
-    let end = info.length; // exclusive
+    let end = Math.min(info.length, input.end_paragraph_index ?? info.length); // exclusive
     let heading: { index: number; level: number; text: string } | undefined;
     if (input.paragraph_index !== undefined) assertParagraphIndex(input.paragraph_index, info.length);
     if (input.heading !== undefined) {
@@ -40,7 +40,7 @@ export async function readDocSection(input: ReadDocSectionInput): Promise<unknow
       heading = { index: found.index, level: found.headingLevel!, text: preview(found.text, 200) };
       start = found.index;
       const next = info.find((p) => p.index > found.index && p.headingLevel !== null && p.headingLevel <= found.headingLevel!);
-      end = next ? next.index : info.length;
+      end = Math.min(end, next?.index ?? info.length);
     } else if (input.paragraph_index !== undefined) {
       start = input.paragraph_index;
     }
@@ -67,7 +67,7 @@ export async function readDocSection(input: ReadDocSectionInput): Promise<unknow
         startIndex: start,
         endIndex: start + shown.length - 1,
         paragraphs: shown,
-        ...(nextIndex < sectionEnd ? { nextIndex } : {}),
+        ...(nextIndex < sectionEnd ? { nextIndex, sectionEndIndex: sectionEnd } : {}),
         truncated: nextIndex < sectionEnd,
       };
     });

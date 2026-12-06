@@ -1,7 +1,8 @@
 import type { z } from "zod";
-import type { CreateArtifactInput, ToolResult } from "../../../protocol/src/index.js";
+import { CONNECTED_READ_TOOLS_BY_HOST, type CreateArtifactInput, type HostId, type ToolResult } from "../../../protocol/src/index.js";
 import { ToolFailure, toToolError } from "../executor/common.js";
 import type { HostAdapter } from "../host/types.js";
+import { wpsPaneDocument } from "./api.js";
 
 /** Runs one tool. The signal is the request's: a tool that waits for the person (a review card) stops when the request does. */
 export type Handler = (args: never, signal?: AbortSignal) => Promise<unknown>;
@@ -23,11 +24,16 @@ function toolError(error: unknown) {
  * The `execute` of a WPS host: look the tool up by name and run it. The names and arguments are the Office tools': the model sees one
  * catalog. With `schemas` the arguments are parsed again, which fills the defaults the bridge's validation leaves out.
  */
-export function wpsToolRunner(tools: Record<string, Handler>, schemas?: Record<string, z.ZodTypeAny>): HostAdapter["execute"] {
+export function wpsToolRunner(tools: Record<string, Handler>, schemas?: Record<string, z.ZodTypeAny>, host?: HostId): HostAdapter["execute"] {
+  const backgroundReads = new Set<string>(host ? CONNECTED_READ_TOOLS_BY_HOST[host] : []);
   return async (tool, args, signal): Promise<ToolResult> => {
     const handler = tools[tool];
     if (!handler) return { ok: false, error: { code: "unknown_tool", message: `unknown tool '${tool}'` } };
     try {
+      // Selection and window-based operations use the active WPS tab. Cross-file reads use the pane's own document.
+      if (host && !backgroundReads.has(tool) && !wpsPaneDocument.isActive(host)) {
+        throw new ToolFailure("office_error", "Activate this file in WPS before running this action.");
+      }
       let input = args;
       const schema = schemas?.[tool];
       if (schema) {

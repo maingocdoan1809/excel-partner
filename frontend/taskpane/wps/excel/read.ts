@@ -9,7 +9,7 @@ import { normalizeValues, toCsv, truncateCells } from "../../executor/common.js"
 import { OBJECT_SELECTED_NOTE, buildMatcher } from "../../executor/read.js";
 import { wpsApp, type WpsObject } from "../api.js";
 import {
-  addressOf, blockOf, geometryOf, rangeOf, readFormulas, readText, readValues, rowsPerChunk, scanCells, sheetId, sheetOf, toGrid, usedRangeOf, visibilityOf, workbook, worksheets,
+  activeSheetOfWorkbook, addressOf, blockOf, geometryOf, rangeOf, readFormulas, readText, readValues, rowsPerChunk, scanCells, sheetId, sheetOf, toGrid, usedRangeOf, visibilityOf, workbook, worksheets,
   type Geometry,
 } from "./model.js";
 
@@ -70,7 +70,7 @@ export async function getSelection(): Promise<unknown> {
 }
 
 export async function getSheets(): Promise<unknown> {
-  const active = String(wpsApp().ActiveSheet.Name);
+  const active = String(activeSheetOfWorkbook()?.Name ?? "");
   return {
     activeSheet: active,
     sheets: worksheets().map((sheet) => {

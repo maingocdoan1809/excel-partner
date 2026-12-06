@@ -60,6 +60,11 @@ describe("read_doc_section", () => {
     const sub = await data("read_doc_section", { heading: "Revenue" });
     expect(sub.paragraphs.map((p: any) => p.index)).toEqual([5, 6]);
     expect(sub.truncated).toBe(false);
+
+    const first = await data("read_doc_section", { heading: "Summary", count: 1 });
+    expect(first).toMatchObject({ nextIndex: 2, sectionEndIndex: 4, truncated: true });
+    const last = await data("read_doc_section", { paragraph_index: first.nextIndex, end_paragraph_index: first.sectionEndIndex });
+    expect(last).toMatchObject({ startIndex: 2, endIndex: 3, truncated: false });
   });
 
   it("reads by paragraph_index and count and says where to continue", async () => {

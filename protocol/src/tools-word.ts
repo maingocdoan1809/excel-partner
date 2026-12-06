@@ -25,6 +25,7 @@ export type GetDocOutlineInput = z.infer<typeof GetDocOutlineInputSchema>;
 export const ReadDocSectionInputSchema = z.object({
   heading: z.string().min(1).max(500).optional().describe("Read the section under the first heading whose text matches (case-insensitive, trimmed): up to the next heading of the same or a higher level."),
   paragraph_index: ParagraphIndex.optional().describe("Start at this paragraph (0-based). Without heading and paragraph_index, reading starts at the top of the document."),
+  end_paragraph_index: ParagraphIndex.optional().describe("Stop before this paragraph (0-based). Use this when continuing a page that has a section boundary."),
   count: z.number().int().min(1).max(500).default(40).describe("Most paragraphs to return."),
 }).strict();
 export type ReadDocSectionInput = z.infer<typeof ReadDocSectionInputSchema>;

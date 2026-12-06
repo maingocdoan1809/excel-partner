@@ -1,6 +1,6 @@
 {
   "name": "office-partner",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "Excel Partner (Office Partner): local Word, Excel and PowerPoint desktop AI add-in with Claude Code, GitHub Copilot CLI, Codex CLI and OpenCode CLI providers.",
   "type": "module",
   "license": "MIT",
@@ -57,7 +57,7 @@
     "build": "npm run build:server && npm run build:frontend && npm run build:gateway",
     "build:gateway": "node scripts/build-gateway.mjs",
     "build:server": "tsc -p tsconfig.json",
-    "build:frontend": "esbuild frontend/taskpane/main.ts --bundle --format=iife --target=es2020 --legal-comments=linked --outfile=frontend/dist/taskpane.js",
+    "build:frontend": "esbuild taskpane=frontend/taskpane/main.ts wps-ribbon=frontend/taskpane/wps/ribbon.ts --bundle --format=iife --target=es2020 --legal-comments=linked --outdir=frontend/dist",
     "prepack": "npm run build && node scripts/third-party-notices.mjs",
     "clean": "rm -rf dist frontend/dist",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p frontend/tsconfig.json --noEmit",

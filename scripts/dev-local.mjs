@@ -50,7 +50,7 @@ function stopAll() {
 }
 process.on("SIGINT", stopAll); process.on("SIGTERM", stopAll);
 
-run("pane", bin("esbuild"), ["frontend/taskpane/main.ts", "--bundle", "--format=iife", "--target=es2020", "--outfile=frontend/dist/taskpane.js", "--watch=forever", "--log-level=warning"]);
+run("pane", bin("esbuild"), ["taskpane=frontend/taskpane/main.ts", "wps-ribbon=frontend/taskpane/wps/ribbon.ts", "--bundle", "--format=iife", "--target=es2020", "--outdir=frontend/dist", "--watch=forever", "--log-level=warning"]);
 run("bridge", bin("tsx"), ["watch", "--clear-screen=false", "bridge/src/index.ts"], { BRIDGE_PORT: String(port), BRIDGE_CERT: cert, BRIDGE_KEY: key });
 console.log(`Dev bridge on https://localhost:${port}/  (data folder ${dataDir}). Press Ctrl+C to stop.`);
 if (port !== 8765) console.log("Office still talks to port 8765. Run `office-partner stop`, then `npm run dev` again to use this build inside Excel.");

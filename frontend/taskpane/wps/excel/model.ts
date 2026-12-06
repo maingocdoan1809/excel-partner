@@ -2,7 +2,7 @@ import { EXECUTOR_CAPS, type CellValue, type SheetRef } from "../../../../protoc
 import type { ScanChunk } from "../../executor/audit.js";
 import { ToolFailure } from "../../executor/common.js";
 import type { Geometry } from "../../executor/write.js";
-import { wpsApp, type WpsObject } from "../api.js";
+import { wpsApp, wpsPaneDocument, type WpsObject } from "../api.js";
 
 export { fromColor, toColor } from "../color.js";
 
@@ -22,7 +22,11 @@ export const XL = {
   visible: -1, hidden: 0, veryHidden: 2,
 } as const;
 
-export const workbook = (): WpsObject => wpsApp().ActiveWorkbook;
+export const workbook = (): WpsObject => wpsPaneDocument.document("excel");
+
+export function activeSheetOfWorkbook(): WpsObject {
+  return wpsPaneDocument.isActive("excel") ? wpsApp().ActiveSheet : workbook().ActiveSheet;
+}
 
 export function worksheets(): WpsObject[] {
   const all = workbook().Worksheets;
@@ -69,7 +73,7 @@ export function sheetOf(ref?: SheetRef): WpsObject {
     if (!sheet || sheetId(sheet) !== ref.id) throw new ToolFailure("sheet_not_found", `there is no sheet with id '${ref.id}'`);
     return sheet;
   }
-  return wpsApp().ActiveSheet;
+  return activeSheetOfWorkbook();
 }
 
 export function rangeOf(sheet: WpsObject, address: string): WpsObject {

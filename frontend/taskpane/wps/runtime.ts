@@ -1,6 +1,6 @@
 import type { HostId } from "../../../protocol/src/index.js";
 import type { HostRuntime } from "../host/runtime.js";
-import { wpsApp, wpsDocument, wpsHost } from "./api.js";
+import { attempt, wpsApp, wpsDocumentKey, wpsHost, wpsPaneDocument } from "./api.js";
 
 const HOST_NAMES: Record<HostId, string> = { excel: "Excel", word: "Word", powerpoint: "PowerPoint" };
 
@@ -10,13 +10,23 @@ const SELECTION_EVENTS: Record<HostId, string> = { excel: "SheetSelectionChange"
 export const wpsRuntime: HostRuntime = {
   id: "wps",
   // `Application` exists as soon as the page does, so there is nothing to wait for; the callback still runs after the caller returns.
-  whenReady: (callback) => { window.setTimeout(() => callback(HOST_NAMES[wpsHost()]), 0); },
+  whenReady(callback) {
+    const host = wpsHost();
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const key = params.get("wpsDocument");
+    if (key) wpsPaneDocument.bind(host, key, (renamed) => {
+      params.set("wpsDocument", renamed);
+      attempt(() => window.history.replaceState(window.history.state, "", `#${params}`), undefined);
+    });
+    window.setTimeout(() => callback(HOST_NAMES[host]), 0);
+  },
   detectHost: () => wpsHost(),
   get platform() { return `WPS ${String(wpsApp()?.Build ?? "")}`.trim(); },
   get locale() { return navigator.language || null; },
   documentUrl() {
     // An unsaved file has only a name there, which would give every unsaved file the same history; Office reports "" for those.
-    try { const path = String(wpsDocument(wpsHost())?.FullName ?? ""); return /[\\/]/.test(path) ? path : ""; } catch { return ""; }
+    const path = attempt(() => wpsDocumentKey(wpsPaneDocument.document(wpsHost())), "");
+    return /[\\/]/.test(path) ? path : "";
   },
   fetchDocumentUrl() { return Promise.resolve(wpsRuntime.documentUrl()); },
   onSelectionChanged(handler) {
