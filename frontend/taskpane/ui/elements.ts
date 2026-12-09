@@ -3,11 +3,7 @@ import { createComposerInput } from "./composer-input.js";
 import { preview, settings } from "../chat/services.js";
 
 export const els = {
-  usageStats: byId<HTMLElement>("usage-stats"),
-  usageBreakdown: byId<HTMLElement>("usage-breakdown"),
-  usageCredits: byId<HTMLElement>("usage-credits"),
-  usageCacheSplit: byId<HTMLElement>("usage-cache-split"),
-  usageSource: byId<HTMLElement>("usage-source"),
+  usagePlan: byId<HTMLElement>("usage-plan"),
   usageExport: byId<HTMLButtonElement>("usage-export"),
   status: byId<HTMLSpanElement>("connection-status"),
   statusLabel: byId<HTMLSpanElement>("connection-label"),

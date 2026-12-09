@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { formatToolValue, paintTool, picturesIn, renderToolCard, splitPictures } from "../frontend/taskpane/ui/tool-view.js";
+import { formatToolValue, paintTool, picturesIn, renderToolCard, splitPictures, toolTarget } from "../frontend/taskpane/ui/tool-view.js";
 import type { StoredTool } from "../frontend/taskpane/ui/sessions.js";
 
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]).toString("base64");
@@ -34,5 +34,19 @@ describe("pictures on tool cards", () => {
     expect(card.querySelector(".tool-call-picture")).toBeNull();
     paintTool(card, { ...tool(), state: "running" });
     expect(card.querySelector(".tool-call-picture")).toBeNull();
+  });
+});
+
+describe("toolTarget", () => {
+  const call = (input?: string) => ({ ...tool(), input });
+  it("names the range, with its sheet when the range has none", () => {
+    expect(toolTarget(call('{"sheet":"Sales","address":"A1:H240"}'))).toBe("Sales!A1:H240");
+    expect(toolTarget(call('{"ranges":["Data!B2:B9","C1"]}'))).toBe("Data!B2:B9");
+    expect(toolTarget(call('{"sheet":"Sales"}'))).toBe("Sales");
+  });
+  it("is empty when the input says nothing about where", () => {
+    expect(toolTarget(call())).toBe("");
+    expect(toolTarget(call("not json"))).toBe("");
+    expect(toolTarget(call('{"code":"x"}'))).toBe("");
   });
 });

@@ -75,6 +75,7 @@ export class ProfiledAdapter implements ProviderAdapter {
   async loginAccounts(): Promise<LoginAccount[]> { return (await this.resolve().loginAccounts?.()) ?? []; }
   async logout(accountId?: string) { await this.resolve().logout(accountId); }
   async accountInfo() { return this.resolve().accountInfo?.(); }
+  async planUsage() { return (await this.resolve().planUsage?.()) ?? null; }
   /** Installing does not look at the current install, so it works for a provider that has none or is turned off. */
   install() { return installProvider(this.id, this.runtime.env ?? process.env); }
   uninstall() { return uninstallProvider(this.id, this.runtime.env ?? process.env); }

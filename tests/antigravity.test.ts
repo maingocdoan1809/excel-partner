@@ -153,3 +153,36 @@ describe("Antigravity tool schemas", () => {
     expect(AntigravityAdapter.capabilities.fullSchemasOnly).toBe(true);
   });
 });
+
+describe("Antigravity questions", () => {
+  const ask = { sessionUpdate: "tool_call", toolCallId: "q", title: "Run ask_question", rawInput: { questions: [{ question: "Which set?", options: ["A", "B"], is_multi_select: false }] } };
+  const asking = (peer: any, params: any) => {
+    if (params.prompt[0].text.includes("→")) { peer.note({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done with B" } }); return Promise.resolve({ stopReason: "end_turn" }); }
+    peer.note(ask);
+    return Promise.resolve({ stopReason: "end_turn" });
+  };
+  const prompts = () => fake.peers[0].request.mock.calls.filter(([m]: string[]) => m === "session/prompt");
+
+  it("asks the person, then sends the answer as the next prompt inside the same turn", async () => {
+    fake.prompt = asking;
+    const requestUserInput = vi.fn(async () => ({ cancelled: false, answers: { "0": ["B"] } }));
+    const a = adapter(), id = await a.startSession(ctx({ requestUserInput })), events = await collect(a.sendTurn(input(id)));
+    expect(requestUserInput).toHaveBeenCalledWith(expect.objectContaining({ questions: [expect.objectContaining({ id: "0", question: "Which set?", options: [{ label: "A" }, { label: "B" }] })] }), expect.anything());
+    expect(prompts()).toHaveLength(2);
+    expect(prompts()[1][1].prompt).toEqual([{ type: "text", text: "Which set?\n→ B" }]);
+    expect(events.filter(e => e.type === "tool_finished")).toEqual([{ type: "tool_finished", requestId: "r", callId: "q", tool: "Run ask_question", ok: true, error: null }]);
+    expect(events).toContainEqual({ type: "message_completed", requestId: "r", text: "Done with B" });
+    expect(events.filter(e => e.type === "turn_finished")).toEqual([{ type: "turn_finished", requestId: "r", reason: "completed" }]);
+  });
+  it("ends the turn without an error when the person dismisses the question or none can be shown", async () => {
+    fake.prompt = asking;
+    for (const requestUserInput of [vi.fn(async () => ({ cancelled: true, answers: {} })), undefined]) {
+      fake.peers.length = 0;
+      const a = adapter(), id = await a.startSession(ctx({ requestUserInput })), events = await collect(a.sendTurn(input(id)));
+      expect(prompts()).toHaveLength(1);
+      expect(events.filter(e => e.type === "tool_finished")).toHaveLength(1);
+      expect(events.filter(e => e.type === "error")).toHaveLength(0);
+      expect(events.at(-1)).toEqual({ type: "turn_finished", requestId: "r", reason: "completed" });
+    }
+  });
+});

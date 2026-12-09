@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { ProviderCapabilities, ProviderConnectionStatus, ProviderEvent, ProviderId } from "../../../protocol/src/index.js";
 import { acpModelOption, acpModels, authorizeAcpRequest, contentText, toolNameOf } from "../acp.js";
 import { AsyncQueue } from "../async-queue.js";
-import { BaseCliAdapter, type CliProbe } from "../base.js";
+import { antigravityAnswerText, antigravityQuestions, askProviderQuestions } from "../user-input.js";
+import { BaseCliAdapter, execCli, type CliProbe } from "../base.js";
+import { parseAntigravityUsage } from "./plan-usage.js";
 import { cachedCommands, normalizeCommands } from "../commands.js";
 import { discoverAcpCommands } from "../command-discovery.js";
 import { effortConfig } from "../effort.js";
@@ -16,6 +18,7 @@ import { TURN_IDLE_LIMIT_MS } from "../turn-limits.js";
 import { MCP_SERVER_NAME, type SendTurnInput, type StartSessionContext } from "../types.js";
 import { ensureWorkspaceDir } from "../workspace.js";
 import type { ProviderCommand } from "../../../protocol/src/commands.js";
+import type { UserInputRequest } from "../../../protocol/src/index.js";
 
 interface AcpSessionResult {
   sessionId?: string;
@@ -29,6 +32,8 @@ interface ActiveTurn {
   text: string;
   tools: Map<string, string>;
   finishedTools: Set<string>;
+  /** A question the agent asked with its `ask_question` tool; it ends its turn after asking. */
+  question?: { callId: string; request: UserInputRequest };
   cancel(): void;
 }
 interface Session {
@@ -39,6 +44,7 @@ interface Session {
   systemPrompt: string;
   primed: boolean;
   commands?: ProviderCommand[];
+  requestUserInput?: StartSessionContext["requestUserInput"];
   title?: string;
   active?: ActiveTurn;
   onRuntimeClosed?: () => void;
@@ -51,7 +57,7 @@ export class AntigravityAdapter extends BaseCliAdapter {
   static readonly capabilities: ProviderCapabilities = {
     streaming: true, cancel: true, sessionResume: true, mcp: true, acp: true,
     nativeWebSearch: true, explicitToolNames: false, credits: false,
-    loginKind: "browser", logout: true, liveModel: true, liveEffort: true, importSessions: false, fullSchemasOnly: true,
+    loginKind: "browser", logout: true, liveModel: true, liveEffort: true, importSessions: false, fullSchemasOnly: true, planUsage: true,
   };
   readonly capabilities = AntigravityAdapter.capabilities;
   static readonly login: CliLoginSpec = {
@@ -118,6 +124,11 @@ export class AntigravityAdapter extends BaseCliAdapter {
     }
   }
   async listModels() { return acpModels(await this.inspect()); }
+  /** `/usage` runs inside the CLI (no model turn) and prints the limits of the signed-in account as a table. */
+  async planUsage() {
+    const result = await execCli(this.command, [...this.profileArgs, "-p", "/usage", "--output-format", "json"], this.env, 45_000, ensureWorkspaceDir());
+    try { return parseAntigravityUsage((JSON.parse(result.stdout) as { response?: unknown }).response); } catch { return null; }
+  }
   async listCommands(id?: string) { return (id ? this.sessions.get(id)?.commands : undefined) ?? this.commandCatalog(); }
   private async configure(session: Session, configId: string, value: string) {
     const response = await session.peer.request<AcpSessionResult>("session/set_config_option", { sessionId: session.nativeId, configId, value }, 15_000);
@@ -153,7 +164,7 @@ export class AntigravityAdapter extends BaseCliAdapter {
       if (!nativeId || !validNativeId(nativeId)) throw new Error("Antigravity returned no valid session ID");
       session = { peer, nativeId, config, model: acpModels(config).defaultModelId,
         primed: Boolean(resume), systemPrompt: ctx.systemPrompt ?? SYSTEM_PROMPT,
-        onRuntimeClosed: ctx.onRuntimeClosed,
+        onRuntimeClosed: ctx.onRuntimeClosed, requestUserInput: ctx.requestUserInput,
         detach: () => ctx.signal.removeEventListener("abort", abort) };
       this.sessions.set(id, session);
       peer.onExit(() => {
@@ -204,11 +215,21 @@ export class AntigravityAdapter extends BaseCliAdapter {
       const text = input.command ? `/${input.command.name}${input.command.args ? ` ${input.command.args}` : ""}`
         : session.primed || !system.trim() ? user : `${system}\n\n---\n\n${user}`;
       if (!input.command) session.primed = true;
-      const result = await session.peer.request<{ stopReason?: string }>("session/prompt", {
-        sessionId: session.nativeId, prompt: [{ type: "text", text }, ...(input.images ?? []).map(image => ({ type: "image", mimeType: image.mediaType, data: image.data }))],
-      }, TURN_IDLE_LIMIT_MS, { idle: true });
+      const prompt = (content: unknown[]) => session.peer.request<{ stopReason?: string }>("session/prompt", { sessionId: session.nativeId, prompt: content }, TURN_IDLE_LIMIT_MS, { idle: true });
+      let result = await prompt([{ type: "text", text }, ...(input.images ?? []).map(image => ({ type: "image", mimeType: image.mediaType, data: image.data }))]);
+      // The agent ends its turn after a question; the answer goes back as its next prompt, still inside this turn.
+      while ((result.stopReason ?? "end_turn") === "end_turn" && active.question && !queue.isDone) {
+        const { callId, request } = active.question;
+        active.question = undefined;
+        this.flush(active);
+        active.finishedTools.add(callId);
+        queue.push({ type: "tool_finished", requestId, callId, tool: active.tools.get(callId) ?? "ask_question", ok: true, error: null });
+        const answered = await askProviderQuestions(request, session.requestUserInput, input.signal);
+        if (answered.cancelled) break;
+        result = await prompt([{ type: "text", text: antigravityAnswerText(request, answered.answers) }]);
+      }
       const stop = result.stopReason ?? "end_turn";
-      if (stop === "cancelled") finish("cancelled");
+      if (stop === "cancelled" || input.signal.aborted) finish("cancelled");
       else if (stop === "end_turn") finish("completed");
       else finish("error", new Error(`Antigravity stopped the turn (${stop})`));
     })().catch(async error => {
@@ -270,6 +291,8 @@ export class AntigravityAdapter extends BaseCliAdapter {
       const callId = update.toolCallId;
       if (!active.tools.has(callId)) {
         active.tools.set(callId, toolNameOf(update));
+        const question = antigravityQuestions(update.rawInput);
+        if (question) active.question = { callId, request: question };
         queue.push({ type: "tool_started", requestId, callId, tool: active.tools.get(callId)!, args: update.rawInput ?? {} });
       }
       if (["completed", "failed"].includes(update.status) && !active.finishedTools.has(callId)) {

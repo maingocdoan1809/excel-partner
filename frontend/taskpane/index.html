@@ -444,18 +444,13 @@
 
           </div>
           <div class="composer-picker usage-picker">
-            <button id="usage-button" type="button" class="picker-button usage-button" aria-label="Session usage" title="Session usage" aria-haspopup="dialog" aria-expanded="false" aria-controls="usage-popover">
+            <button id="usage-button" type="button" class="picker-button usage-button" aria-label="Plan usage" title="Plan usage" aria-haspopup="dialog" aria-expanded="false" aria-controls="usage-popover">
               <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6.2v.2"/></svg>
             </button>
-            <div id="usage-popover" class="picker-menu usage-popover" role="dialog" aria-label="Session usage" hidden>
-              <strong>Session usage</strong>
-              <p id="usage-stats">Session tokens: 0 · AI time: 0m 0s</p>
-              <p id="usage-breakdown">Input: 0 · Cache read: 0 · Output: 0</p>
-              <p id="usage-cache-split">Uncached input / cache write: not reported</p>
-              <p id="usage-credits">Copilot credits: not reported yet</p>
-              <p id="usage-source"></p>
-              <p class="usage-explanation">History and reports follow each provider's CLI session. Reconnecting resumes the same session. Input includes cache read and cache write; cache is not added again. Each provider's original usage is normalised separately. Credits are separate from tokens.</p>
-              <button id="usage-export" type="button" class="secondary">Export CSV</button>
+            <div id="usage-popover" class="picker-menu usage-popover" role="dialog" aria-label="Plan usage" hidden>
+              <strong>Plan usage</strong>
+              <div id="usage-plan" class="usage-plan" aria-live="polite"></div>
+              <button id="usage-export" type="button" class="secondary">Export usage CSV</button>
             </div>
           </div>
           <button id="stop-button" type="button" aria-label="Stop response" title="Stop response" hidden>■</button>
@@ -466,7 +461,6 @@
           </button>
         </div>
       </div>
-      <p class="composer-disclaimer">AI can make mistakes. Review changes before relying on them.</p>
       <div class="composer-hint"><span><b>/</b> skills &nbsp; <b>@</b> attachments</span><span>Enter to send · Ctrl+Enter for new line</span></div>
     </footer>
 

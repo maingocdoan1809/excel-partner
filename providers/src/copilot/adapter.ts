@@ -73,6 +73,7 @@ export class CopilotAdapter extends BaseCliAdapter {
     const { version } = await this.detect();
     return importCopilotSession(this.sessionHomes, id, version ? extractVersion(version) : undefined);
   }
+  planUsage() { return this.native.planUsage(this.command, this.env); }
   async listModels(): Promise<ProviderModelCatalog> {
     const peer = new JsonRpcPeer({
       command: this.command,
@@ -128,6 +129,7 @@ export class CopilotAdapter extends BaseCliAdapter {
     liveModel: true,
     liveEffort: true,
     importSessions: true,
+    planUsage: true,
   };
   readonly capabilities = CopilotAdapter.capabilities;
 

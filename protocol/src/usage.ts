@@ -60,3 +60,21 @@ export interface UsageSummary extends TokenUsage {
   startedAt: number;
   updatedAt: number;
 }
+
+/** One limit of a provider's plan (the 5-hour window, the weekly one, a request allowance), as the provider's CLI reports it. */
+export const PlanUsageWindowSchema = z.object({
+  id: z.string().min(1).max(80),
+  label: z.string().min(1).max(120),
+  /** How much of the allowance is used, 0 to 100. */
+  usedPercent: z.number().min(0).max(100),
+  /** When the allowance renews, in epoch milliseconds; null when the CLI does not say. */
+  resetsAt: z.number().int().nonnegative().nullable(),
+  /** Exact figures when the CLI gives them, for example "5,985 of 7,100 requests". */
+  detail: z.string().max(200).optional(),
+});
+export const PlanUsageSchema = z.object({
+  plan: z.string().max(80).optional(),
+  windows: z.array(PlanUsageWindowSchema).min(1).max(12),
+});
+export type PlanUsageWindow = z.infer<typeof PlanUsageWindowSchema>;
+export type PlanUsage = z.infer<typeof PlanUsageSchema>;

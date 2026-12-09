@@ -84,6 +84,5 @@ describe("task pane session metadata ownership", () => {
     metadata("Stale title", "older-request");
     expect(store.get("claude:native")?.title).toBe("Confirmed title");
     expect(usagePanel.rebind).toHaveBeenCalledTimes(1);
-    expect(usagePanel.rebind).toHaveBeenCalledWith("request");
   });
 });

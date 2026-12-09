@@ -136,6 +136,8 @@ export interface ProviderAdapter {
   sessionOptions?(providerSessionId: string): ProviderOption[];
   /** Changes one of them in the running session and returns the options as the CLI now reports them. */
   setSessionOption?(providerSessionId: string, optionId: string, value: string): Promise<ProviderOption[]>;
+  /** How much of the account's plan limits is used, as the CLI reports it; null when it reports none (signed out, or no such data). */
+  planUsage?(): Promise<import("../../protocol/src/usage.js").PlanUsage | null>;
   /** Models advertised by the installed CLI, when it offers a catalog. */
   listModels?(): Promise<ProviderModelCatalog>;
   /** Read the native title without a model request. Missing titles stay unknown. */

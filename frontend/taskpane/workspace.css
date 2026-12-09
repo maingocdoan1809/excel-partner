@@ -41,7 +41,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2p
 .header-actions svg { width: 17px; height: 17px; }
 .pane-tabs { display: none; }
 .layout { padding: 0 20px; }
-.messages { padding: 16px 2px 24px; gap: 22px; scrollbar-width: thin; }
+.messages { padding: 16px 2px 24px; gap: 22px; scrollbar-width: thin; overflow-x: hidden; }
 .bubble { font-size: var(--chat-font-size); line-height: 1.65; animation: none; }
 .bubble.assistant { align-self: stretch; width: 100%; max-width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .bubble.user { max-width: 88%; padding: 11px 16px; border: 0; border-radius: 14px; color: var(--user-text); background: var(--user-bg); }
@@ -55,7 +55,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2p
 .tool-group-chevron { display: flex; flex: 0 0 11px; width: 11px; height: 11px; color: var(--muted); transition: transform .12s; }
 .tool-group-chevron svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
 .tool-group[open] > summary .tool-group-chevron { transform: rotate(90deg); }
-.tool-group > .tool-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-left: 3px; }
+.tool-group > .tool-list { display: flex; flex-direction: column; gap: 0; margin-top: 2px; padding-left: 0; }
 .composer { position: relative; flex-shrink: 0; padding: 0 14px 12px; background: var(--bg); }
 .composer-card { padding: 12px; border: 1px solid var(--composer-border); border-radius: 20px; background: var(--composer-bg); box-shadow: 0 2px 8px #00000003; }
 .composer-card:focus-within { border-color: var(--field); box-shadow: 0 2px 8px #00000006; }
@@ -243,23 +243,31 @@ body.settings-active .settings-panel { padding: 0; }
   .settings-toggle input { appearance: auto; }
   .settings-toggle input::before { display: none; }
 }
-.tool-call { position: relative; align-self: stretch; min-width: 0; font-size: 12px; color: var(--text-secondary); }
-.tool-list > .tool-call:not(:last-child)::after { content: ""; position: absolute; top: 30px; bottom: -8px; left: 7px; width: 1px; background: var(--border); pointer-events: none; }
-.tool-call > summary { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 8px 0; cursor: pointer; list-style: none; background: transparent; border-radius: 0; }
+.tool-call { position: relative; align-self: stretch; min-width: 0; max-width: 100%; font-size: 12px; color: var(--text-secondary); }
+/* styles.css sizes every `.tool-group summary` to its text (fit-content); a tool row must take the width it is given. */
+.tool-call > summary { width: auto; max-width: 100%; display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 4px; cursor: pointer; list-style: none; background: transparent; border-radius: 8px; }
+.tool-call > summary:hover { background: var(--blue-100); filter: none; }
+/* While a reply streams the list scrolls under a resting pointer, so each row would flash as it passes. */
+.messages[data-live="true"] .tool-call > summary:hover { background: transparent; }
 .tool-call > summary::-webkit-details-marker { display: none; }
-.tool-call-icon { position: relative; z-index: 1; display: flex; flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); background: var(--bg); }
+.tool-call-icon { display: flex; flex: 0 0 14px; width: 14px; height: 14px; color: var(--muted); }
+.tool-call[data-state="ok"] .tool-call-icon { color: var(--ok); }
+.tool-call[data-state="running"] .tool-call-icon { color: var(--accent); }
+.tool-call[data-state="error"] .tool-call-icon, .tool-call[data-state="error"] .tool-call-name { color: var(--error); }
 .tool-call-icon svg, .tool-call-chevron svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
-.tool-call-name { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.tool-call-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.tool-call-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px ui-monospace, Consolas, monospace; color: var(--muted); }
+.tool-call-target:empty { display: none; }
 .tool-call-state { font-size: 11px; color: var(--muted); }
 .tool-call[data-state="error"] .tool-call-state { color: var(--error); }
 .tool-call-chevron { flex: 0 0 11px; width: 11px; height: 11px; color: var(--muted); transition: transform .12s; }
 .tool-call[open] > summary .tool-call-chevron { transform: rotate(90deg); }
-.tool-call-body { margin: 12px 0 0 28px; border: 1px solid var(--border); border-radius: 9px; padding: 14px; overflow: hidden; }
+.tool-call-body { margin: 2px 0 6px 22px; border: 0; border-radius: 10px; padding: 10px 12px; background: var(--blue-50); overflow: hidden; }
 .tool-call-picture { margin-bottom: 12px; }
 .tool-call-picture img { display: block; max-width: 100%; max-height: 320px; height: auto; margin: 0 auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: zoom-in; }
 .tool-call-picture.expanded img { max-height: none; cursor: zoom-out; }
-.tool-call-section + .tool-call-section { margin-top: 18px; }
-.tool-call-label { color: var(--text); font-size: 11px; margin-bottom: 10px; }
+.tool-call-section + .tool-call-section { margin-top: 12px; }
+.tool-call-label { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
 .tool-call pre { max-height: 340px; overflow: auto; margin: 0; padding: 0; font: 11px/1.65 Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .tool-call code { font: inherit; }
 .tool-call .json-key { color: #8b4fba; }
@@ -357,7 +365,10 @@ body.browser-active .browser-dock { display: none; }
 .received-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .received-text { margin: 0 0 0 10px; padding: 2px 0 2px 12px; border-left: 2px solid var(--border); color: var(--text); font-style: italic; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 
-.composer-disclaimer { margin: 7px 4px 0; color: var(--text-secondary); font-size: 10px; line-height: 1.45; text-align: center; text-wrap: pretty; }
+/* The notice ends the conversation (and sits under the picture while the chat is empty). A pseudo-element stays last however messages are added or cleared. */
+.messages::after { content: "AI can make mistakes. Review changes before relying on them."; flex: none; margin: 4px 4px 0; color: var(--text-secondary); font-size: 10px; line-height: 1.45; text-align: center; text-wrap: pretty; }
+.messages:has(.welcome) { justify-content: center; gap: 0; }
+.messages:has(.welcome) .welcome { flex: none; min-height: 0; padding: 24px 24px 4px; }
 .mcp-form { display: grid; gap: 12px; padding-top: 14px; }
 .mcp-form label { display: grid; gap: 6px; font-size: 12px; }
 .mcp-form :is(input,select,textarea) { width: 100%; }
@@ -379,3 +390,17 @@ body.browser-active .browser-dock { display: none; }
 .at-PASS { color: #18794e; } .at-FAIL { color: #c0262d; } .at-RUNNING { color: #1f5fbf; } .at-PENDING, .at-BLOCKED { color: #a15c00; }
 .testing-panel a.button { display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 12px; text-decoration: none; }
 .testing-panel .settings-check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 12px; }
+
+/* plan usage: one block per limit, with a bar; the figure is always written out, never only the colour */
+.usage-plan { display: grid; gap: 12px; margin: 10px 0 4px; }
+.usage-plan p { margin: 0; }
+.usage-plan-name { color: var(--text-secondary); font-size: 11px; }
+.usage-plan-message { color: var(--muted); font-size: 11px; }
+.usage-window-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--text); font-size: 12px; }
+.usage-window-label { min-width: 0; overflow-wrap: anywhere; }
+.usage-window-percent { flex: none; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.usage-bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--blue-200); }
+.usage-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.usage-window[data-level="warn"] .usage-bar > span { background: var(--warning-text); }
+.usage-window[data-level="high"] .usage-bar > span { background: var(--error); }
+.usage-window-note { margin-top: 4px; color: var(--muted); font-size: 11px; }

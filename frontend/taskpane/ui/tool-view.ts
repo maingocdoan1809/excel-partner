@@ -49,6 +49,18 @@ function toolLabel(tool: StoredTool): string {
   return names[tool.name] ?? tool.name.replace(/_/g, " ");
 }
 
+/** Where the tool worked, when its input says so: a range, the first of several ranges, or just the sheet. */
+export function toolTarget(tool: StoredTool): string {
+  if (!tool.input) return "";
+  try {
+    const input = JSON.parse(tool.input) as { address?: unknown; ranges?: unknown; sheet?: unknown };
+    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+    const range = text(input.address) || (Array.isArray(input.ranges) ? text(input.ranges[0]) : "");
+    const sheet = text(input.sheet);
+    return range ? (sheet && !range.includes("!") ? `${sheet}!${range}` : range) : sheet;
+  } catch { return ""; }
+}
+
 const PICTURE_TYPES: ReadonlySet<string> = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
 function asPicture(value: unknown): ToolPicture | null {
@@ -125,9 +137,10 @@ export function renderToolCard(tool: StoredTool): HTMLDetailsElement {
   name.className = "tool-call-name";
   name.textContent = toolLabel(tool);
   name.title = tool.name;
+  const target = document.createElement("span"); target.className = "tool-call-target";
   const state = document.createElement("span"); state.className = "tool-call-state";
   const chevron = document.createElement("span"); chevron.className = "tool-call-chevron"; chevron.append(toolChevron());
-  summary.append(icon, name, state, chevron);
+  summary.append(icon, name, target, state, chevron);
   const body = document.createElement("div"); body.className = "tool-call-body";
   card.append(summary, body);
   paintTool(card, tool);
@@ -137,6 +150,10 @@ export function renderToolCard(tool: StoredTool): HTMLDetailsElement {
 export function paintTool(card: HTMLElement, tool: StoredTool): void {
   card.dataset.state = tool.state;
   card.querySelector(".tool-call-icon")!.replaceChildren(toolIcon(tool));
+  const target = toolTarget(tool);
+  const targetNode = card.querySelector<HTMLElement>(".tool-call-target")!;
+  targetNode.textContent = target;
+  targetNode.title = target;
   card.querySelector(".tool-call-state")!.textContent = tool.state === "running" ? "Running…" : tool.state === "error" ? "Failed" : "";
   const body = card.querySelector(".tool-call-body")!;
   body.replaceChildren();

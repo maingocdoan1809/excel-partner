@@ -44,6 +44,8 @@ export const ProviderCapabilitiesSchema = z.object({
   importSessions: z.boolean(),
   /** The model sends no arguments for a tool whose input schema is open (lazy stubs), so tools must always carry their full schema. */
   fullSchemasOnly: z.boolean().optional(),
+  /** The CLI reports how much of the account's plan limits is used (`planUsage()`), which the pane shows. */
+  planUsage: z.boolean().optional(),
 });
 export type ProviderCapabilities = z.infer<typeof ProviderCapabilitiesSchema>;
 

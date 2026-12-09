@@ -141,6 +141,20 @@ export class ProviderRoutes {
     }
   }
 
+  /** How much of the account's plan limits is used: `{ usage }`, with `usage` null when the provider's CLI reports none. */
+  async planUsage(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
+    if (!connectedSession(this.deps.sessions, req)) return sendJson(res, 401, { error: "unauthorized" });
+    const parsed = ProviderIdSchema.safeParse(url.searchParams.get("provider"));
+    if (!parsed.success) return sendJson(res, 400, { error: "invalid_provider" });
+    if (this.deps.disabled?.includes(parsed.data)) return sendJson(res, 403, DISABLED);
+    try {
+      return sendJson(res, 200, { usage: await this.deps.providers.planUsage(parsed.data) });
+    } catch (error) {
+      this.deps.logger.warn("could not read plan usage", { provider: parsed.data, error: String(error) });
+      return sendJson(res, 503, { error: "Could not read the plan limits from the provider CLI." });
+    }
+  }
+
   /** The provider's own slash commands, plus the ones the pane handles itself, for the `/` menu. */
   async commands(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
     const session = connectedSession(this.deps.sessions, req);

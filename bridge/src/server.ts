@@ -395,6 +395,7 @@ export class Bridge {
     if (method === "POST" && url.pathname === "/session/go-to") return files.goTo(req, res);
     if (url.pathname === "/session/update" && (method === "GET" || method === "POST")) return this.handleUpdate(req, res, url);
     if (method === "GET" && url.pathname === "/session/models") return providers.models(req, res, url);
+    if (method === "GET" && url.pathname === "/session/plan-usage") return providers.planUsage(req, res, url);
     if (method === "GET" && url.pathname === "/session/commands") return providers.commands(req, res, url);
     if (url.pathname === "/session/references") return workspaces.savedReferences(req, res);
     if (url.pathname === "/session/skills") return skills.userSkills(req, res, url);

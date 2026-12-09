@@ -527,7 +527,6 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 .usage-picker .usage-popover { left: auto; right: 0; width: 270px; min-width: 0; padding: 12px; color: var(--text-secondary); font-size: 11px; line-height: 1.6; }
 .usage-popover strong { color: var(--text); font-size: 12px; }
 .usage-popover p { margin: 7px 0; overflow-wrap: anywhere; }
-.usage-popover .usage-explanation { color: var(--text-tertiary); font-size: 10px; }
 .usage-popover button { margin-top: 5px; font-size: 11px; }
 .bubble { font-size: 12px; line-height: 1.75; }
 .bubble.assistant { background: var(--assistant-bg); border-color: var(--assistant-border); }
@@ -693,7 +692,7 @@ button.ghost { background: none; color: var(--muted); border: 0; }
 .pane-tabs button[aria-pressed="true"] { background: var(--blue-100); color: var(--text); font-weight: 600; border-bottom-color: transparent; }
 
 /* small text: nothing below 11px */
-.brand-text > span, .auth-notice span, .composer-hint, .usage-popover .usage-explanation,
+.brand-text > span, .auth-notice span, .composer-hint,
 .login-card .login-timer, .login-body .login-help, .slash-kind, .history-meta, .menu-hint { font-size: 11px; }
 .eyebrow, .login-card > strong .badge, .auth-notice button, .user-skill button, .picker-button { font-size: 11px; }
 .composer-hint b { color: var(--text-secondary); font-weight: 600; }

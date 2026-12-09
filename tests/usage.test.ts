@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { UsageStore, type UsageRecord } from "../bridge/src/usage.js";
-import { usageCsv, formatDuration } from "../frontend/taskpane/ui/usage.js";
+import { usageCsv } from "../frontend/taskpane/ui/usage.js";
 import { parseCopilotCredits } from "../providers/src/usage.js";
 import { CopilotAdapter } from "../providers/src/copilot/adapter.js";
 import { CodexAdapter } from "../providers/src/codex/adapter.js";
@@ -56,8 +56,6 @@ describe("usage accounting", () => {
     expect(csv).toContain('"\'=SUM(1,2) ""test""\nnext"');
     expect(csv).toContain('"partial"');
     expect(csv).toContain('"","","","","unavailable"');
-    expect(formatDuration(3_661_999)).toBe("1h 1m 1s");
-    expect(formatDuration(61_000)).toBe("1m 1s");
   });
 
   it("takes Claude result usage once, including cache reads and writes, even on errors", () => {

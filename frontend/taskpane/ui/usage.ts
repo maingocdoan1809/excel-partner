@@ -1,12 +1,5 @@
 import { providerSessionKey, type UsageSummary } from "../../../protocol/src/index.js";
 
-export function formatDuration(ms: number): string {
-  const seconds = Math.floor(Math.max(0, ms) / 1000);
-  return seconds >= 3600
-    ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`
-    : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
 /** Nine decimal places retain Copilot's nano AI units; trim display zeros only. */
 export function formatCredits(credits: number): string {
   return credits.toFixed(9).replace(/\.?0+$/, "");

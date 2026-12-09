@@ -6,7 +6,7 @@ import { atomicBadgeDeletion, fileMentionRanges } from "../ui/file-mentions.js";
 import { slashBadgeRange } from "../ui/slash.js";
 import { filesFromClipboard } from "../ui/transfer-files.js";
 import { els } from "../ui/elements.js";
-import { addTemplate, backFromPanel, chooseLocalFiles, clearHistory, closeFloating, closeMenu, continueViewedSession, deleteViewedSession, exportUsage, mcpSettings, navigation, openFloating, openPanel, refreshUsage, renderTemplates, saveModelChoice, selectProvider, setupFileDrop, showPanel, slash, store, toggleImport, updateMentionMenu, userSkills } from "./services.js";
+import { addTemplate, backFromPanel, chooseLocalFiles, clearHistory, closeFloating, closeMenu, continueViewedSession, deleteViewedSession, exportUsage, mcpSettings, navigation, openFloating, openPanel, planUsage, refreshUsage, renderTemplates, saveModelChoice, selectProvider, setupFileDrop, showPanel, slash, store, toggleImport, updateMentionMenu, userSkills } from "./services.js";
 import { persistNow, startNewChat } from "./chats.js";
 import { renderComposerPreview, selectPermissionMode, syncAttachmentsWithInput, syncSelectedSlashToken } from "./composer.js";
 import { app, pendingAttachments } from "./state.js";
@@ -96,7 +96,7 @@ export function bindListeners(): void {
   });
 
   els.usageExport.addEventListener("click", () => void exportUsage());
-  setupUsagePopover(byId<HTMLButtonElement>("usage-button"), byId("usage-popover"), () => void refreshUsage(true));
+  setupUsagePopover(byId<HTMLButtonElement>("usage-button"), byId("usage-popover"), () => { void refreshUsage(true); void planUsage.show(); });
   // Composer
   els.mentionMenu.addEventListener("mousedown", (event) => {
     if (!(event.target instanceof HTMLInputElement)) event.preventDefault();

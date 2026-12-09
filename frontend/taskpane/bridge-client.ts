@@ -8,6 +8,7 @@ import {
   decodeServerMessage,
   encodeMessage,
   type ProviderEvent,
+  type PlanUsage,
   type ProviderId,
   type ToolCapabilities,
   type BrowserFrameMessage,
@@ -304,6 +305,11 @@ export class BridgeClient {
 
   async listModels(provider: ProviderId): Promise<ModelCatalog> {
     return this.sessionFetch(`/session/models?provider=${encodeURIComponent(provider)}`);
+  }
+
+  /** The account's plan limits as the provider's CLI reports them; null when it reports none. */
+  async planUsage(provider: ProviderId): Promise<PlanUsage | null> {
+    return (await this.sessionFetch<{ usage: PlanUsage | null }>(`/session/plan-usage?provider=${encodeURIComponent(provider)}`)).usage;
   }
 
   async listSkills(): Promise<InstalledSkill[]> {

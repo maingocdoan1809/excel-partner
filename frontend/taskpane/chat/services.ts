@@ -30,6 +30,7 @@ import { PROVIDER_NAMES, setupProviderPicker } from "../ui/provider-picker.js";
 import { setupToolSettings } from "../ui/tool-settings.js";
 import { setupTemplatePanel } from "../ui/template-panel.js";
 import { setupUsagePanel } from "../ui/usage-panel.js";
+import { setupPlanUsage } from "../ui/plan-usage.js";
 import { setupChangesPanel } from "../ui/changes-panel.js";
 import { setupHistoryPanel } from "../ui/history-panel.js";
 import { newSession } from "../ui/sessions.js";
@@ -171,12 +172,12 @@ export const { renderProviderMenu, renderAuthNotice, selectProvider, renderModel
 
 export const { loadTemplateSkills, renderTemplates, addTemplate } = setupTemplatePanel({ getClient: () => app.client, elements: els });
 
-export const usagePanel = setupUsagePanel({
-  getClient: () => app.client, getSession: () => app.session, getProvider: () => app.provider,
-  showsCredits: () => providerPicker.capabilitiesOf(app.provider)?.credits ?? false,
-  store, elements: els, persistNow, append,
+export const usagePanel = setupUsagePanel({ getClient: () => app.client, getSession: () => app.session, store, elements: els, persistNow, append });
+export const { refreshUsage, exportUsage } = usagePanel;
+export const planUsage = setupPlanUsage({
+  getClient: () => app.client, getProvider: () => app.provider,
+  supported: () => providerPicker.capabilitiesOf(app.provider)?.planUsage === true, container: els.usagePlan,
 });
-export const { refreshUsage, renderUsage, exportUsage } = usagePanel;
 
 export const { recordChange, renderChanges } = setupChangesPanel({
   getSession: () => app.session, schedulePersist, goTo: target => navigation.goTo(target), elements: els,

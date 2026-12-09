@@ -23,6 +23,7 @@ import { answerClaudeQuestion, type RequestUserInput } from "../user-input.js";
 import { cachedCommands, normalizeCommands } from "../commands.js";
 import { discoverClaudeCommands } from "../command-discovery.js";
 import { ClaudeProcess } from "./process.js";
+import { parseClaudeUsage } from "./plan-usage.js";
 import { trackProcess } from "../process-registry.js";
 import { AsyncQueue } from "../async-queue.js";
 
@@ -191,6 +192,7 @@ export class ClaudeAdapter extends BaseCliAdapter {
     liveModel: true,
     liveEffort: true,
     importSessions: true,
+    planUsage: true,
   };
   readonly capabilities = ClaudeAdapter.capabilities;
 
@@ -224,6 +226,12 @@ export class ClaudeAdapter extends BaseCliAdapter {
     } catch {
       // CLI diagnostics can use plain text.
     }
+  }
+
+  /** `/usage` runs in the CLI itself (no model turn, no tokens) and prints the subscription's limits when signed in with one. */
+  async planUsage() {
+    const result = await execCli(this.command, ["-p", "/usage", "--output-format", "json", "--no-session-persistence"], this.env, 30_000, ensureWorkspaceDir());
+    try { return parseClaudeUsage((JSON.parse(result.stdout) as { result?: unknown }).result); } catch { return null; }
   }
 
   override async accountInfo(): Promise<ProviderAccountInfo | undefined> {

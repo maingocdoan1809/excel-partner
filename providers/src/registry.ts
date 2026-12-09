@@ -1,4 +1,5 @@
 import type { ProviderAdapter, ProviderModelCatalog, ProviderRuntime } from "./types.js";
+import type { PlanUsage } from "../../protocol/src/usage.js";
 import { PROVIDER_IDS, type ProviderId } from "../../protocol/src/index.js";
 import { ClaudeAdapter } from "./claude/adapter.js";
 import { CopilotAdapter } from "./copilot/adapter.js";
@@ -11,6 +12,7 @@ import type { TerminalAgentSpec } from "./terminal-agent.js";
 export class ProviderRegistry {
   private readonly adapters = new Map<ProviderId, ProviderAdapter>();
   private readonly modelCatalogs = new Map<ProviderId, { at: number; value: ProviderModelCatalog; revision?: string }>();
+  private readonly planUsages = new Map<ProviderId, { at: number; promise: Promise<PlanUsage | null> }>();
   private readonly modelLoading = new Map<ProviderId, { revision?: string; adapter: ProviderAdapter; promise: Promise<ProviderModelCatalog> }>();
 
   register(adapter: ProviderAdapter): this {
@@ -48,6 +50,16 @@ export class ProviderRegistry {
     return loading.promise;
   }
 
+  /** How much of the account's plan limits the provider's CLI says is used. One CLI run per minute at most; a failed run is not kept. */
+  planUsage(id: ProviderId): Promise<PlanUsage | null> {
+    const adapter = this.require(id), cached = this.planUsages.get(id);
+    if (cached && Date.now() - cached.at < 60_000) return cached.promise;
+    const promise = Promise.resolve().then(() => adapter.planUsage?.() ?? null);
+    this.planUsages.set(id, { at: Date.now(), promise });
+    promise.catch(() => { if (this.planUsages.get(id)?.promise === promise) this.planUsages.delete(id); });
+    return promise;
+  }
+
   invalidateModels(id: ProviderId): void {
     this.modelCatalogs.delete(id);
     this.modelLoading.delete(id);
@@ -60,7 +72,7 @@ export class ProviderRegistry {
   async disposeAll(): Promise<void> {
     await Promise.all([...this.adapters.values()].map((adapter) => adapter.dispose()));
     this.adapters.clear();
-    this.modelCatalogs.clear(); this.modelLoading.clear();
+    this.modelCatalogs.clear(); this.modelLoading.clear(); this.planUsages.clear();
   }
 }
 

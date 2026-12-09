@@ -9,7 +9,7 @@ import { activeHost } from "../host/index.js";
 import { type PendingPrompt, app, pendingAttachments, pendingPrompts } from "./state.js";
 import { append, renderDelivery, updateDelivery } from "./messages.js";
 import { persistNow, startNewChat } from "./chats.js";
-import { autotestPanel, browserView, mcpSettings, providerOptions, openMenu, refreshModelCatalog, renderModelPicker, saveModelChoice, showPanel, slash, thinking, toolSettings, updateMentionMenu, updater, usagePanel } from "./services.js";
+import { autotestPanel, browserView, mcpSettings, providerOptions, openMenu, refreshModelCatalog, renderModelPicker, saveModelChoice, showPanel, slash, thinking, toolSettings, updateMentionMenu, updater } from "./services.js";
 import { els } from "../ui/elements.js";
 import { clearAttachment, renderComposerPreview, selectPermissionMode, updateSendControl } from "./composer.js";
 
@@ -248,6 +248,8 @@ export function setBusy(busy: boolean): void {
   els.send.setAttribute("aria-label", busy ? "Stop response" : "Send message");
   els.send.title = busy ? "Stop response" : "Send message";
   els.status.dataset.busy = String(busy);
+  // The list follows the newest text while a reply streams; see the hover rule on `.tool-call` in workspace.css.
+  els.messages.dataset.live = String(busy);
   providerOptions.sync();
   updateSendControl();
 }
@@ -259,6 +261,5 @@ export function abandonRequest(): void {
   pendingPrompts.clear();
   app.currentRequestId = null;
   app.requestSession = null;
-  usagePanel.reset();
   setBusy(false);
 }

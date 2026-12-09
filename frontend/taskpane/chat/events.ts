@@ -9,7 +9,7 @@ import { els } from "../ui/elements.js";
 import { append, appendTurnTool, cellLinkOptions, isDocumentTool, renderDelivery, renderMessage, scrollToEnd, startLive, summarize, updateDelivery } from "./messages.js";
 import { persistNow, schedulePersist } from "./chats.js";
 import { holdPendingPrompts, sendNextPending, setBusy } from "./turn.js";
-import { connectedFiles, providerOptions, providerPicker, refreshUsage, renderChanges, renderUsage, slash, store, thinking, thoughts, updater, usagePanel, userSkills } from "./services.js";
+import { connectedFiles, providerOptions, providerPicker, refreshUsage, renderChanges, slash, store, thinking, thoughts, updater, usagePanel, userSkills } from "./services.js";
 import { refreshSheetNames } from "./workbook.js";
 
 export const CONNECTED_FILE_TOOLS: ReadonlySet<string> = new Set(["list_connected_files", "read_connected_file", "send_to_connected_file"]);
@@ -54,7 +54,7 @@ export function handleEvent(event: ProviderEvent): void {
       app.session = bound.current;
       app.requestSession = app.session;
       if (oldId !== app.session.id) {
-        usagePanel.rebind(event.requestId);
+        usagePanel.rebind();
         // Metadata precedes output, so redraw only when a request moves to another native session.
         thinking.clear();
         els.messages.replaceChildren();
@@ -78,10 +78,6 @@ export function handleEvent(event: ProviderEvent): void {
       if (event.requestId !== app.currentRequestId) return;
       void refreshSheetNames();
       thinking.setLabel("Working…");
-      usagePanel.start(event.requestId);
-      return;
-    case "usage_update":
-      usagePanel.update(event.requestId, event.usage);
       return;
     case "thinking_delta":
       thinking.setLabel("Thinking…");
@@ -146,7 +142,6 @@ export function handleEvent(event: ProviderEvent): void {
       // Stop with messages waiting means: end this one, run the next.
       const continueQueue = event.reason === "completed" || (event.reason === "cancelled" && app.cancelRequested);
       app.autoQueueAllowed = continueQueue;
-      usagePanel.finish(event.requestId);
       void refreshUsage();
       slash.reload();
       void userSkills.refresh();
@@ -190,8 +185,6 @@ export function renderState(state: string): void {
     app.autoQueueAllowed = false;
     holdPendingPrompts();
     // The bridge dropped mid-turn; the running request can no longer finish, so free the UI.
-    usagePanel.reset();
-    renderUsage();
     app.currentRequestId = null;
     app.live = null;
     setBusy(false);

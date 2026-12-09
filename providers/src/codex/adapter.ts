@@ -19,6 +19,7 @@ import { codexTokenBaseline, nativeTitle, validNativeId } from "../session-metad
 import { answerCodexQuestions, type RequestUserInput } from "../user-input.js";
 import { CODEX_COMMANDS } from "./commands.js";
 import { importCodexSession, listCodexSessions } from "./external.js";
+import { codexPlanUsage, type CodexRateLimits } from "./plan-usage.js";
 
 interface CodexSession {
   model?: string;
@@ -87,6 +88,10 @@ export class CodexAdapter extends BaseCliAdapter {
     };
   }
 
+  async planUsage() {
+    return codexPlanUsage(await this.inspect<CodexRateLimits>("account/rateLimits/read", {}));
+  }
+
   override async accountInfo(): Promise<ProviderAccountInfo> {
     const { account, requiresOpenaiAuth } = await this.inspect<{
       account: null | { type: "chatgpt"; email: string | null; planType: string }
@@ -128,6 +133,7 @@ export class CodexAdapter extends BaseCliAdapter {
     liveModel: false,
     liveEffort: true,
     importSessions: true,
+    planUsage: true,
   };
   readonly capabilities = CodexAdapter.capabilities;
 

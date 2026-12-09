@@ -10,6 +10,7 @@ import { AsyncQueue } from "../async-queue.js";
 import { askProviderQuestions } from "../user-input.js";
 import { CopilotUsageReader } from "./usage.js";
 import { CumulativeUsage } from "../usage.js";
+import { copilotPlanUsage } from "./plan-usage.js";
 import { copilotTitle, validNativeId } from "../session-metadata.js";
 import { buildTurnPrompt } from "../prompt.js";
 import { ensureWorkspaceDir } from "../workspace.js";
@@ -49,6 +50,17 @@ export class CopilotNativeSessions {
     try {
       await client.start();
       return { models: (await client.listModels()).map(model => ({ id: model.id, name: model.name })), defaultModelId: null };
+    } finally { await client.stop(); }
+  }
+
+  /** The account's quotas, from the SDK's `account.getQuota` on a CLI started only for this. */
+  async planUsage(command: string, env: NodeJS.ProcessEnv) {
+    const { CopilotClient, RuntimeConnection } = await import("@github/copilot-sdk");
+    const client = new CopilotClient({ connection: RuntimeConnection.forStdio({ path: resolveCopilotPath(command, env),
+      args: ["--no-custom-instructions", "--disable-builtin-mcps"] }), workingDirectory: ensureWorkspaceDir(), env, logLevel: "error" });
+    try {
+      await client.start();
+      return copilotPlanUsage(await client.rpc.account.getQuota({}));
     } finally { await client.stop(); }
   }
 
