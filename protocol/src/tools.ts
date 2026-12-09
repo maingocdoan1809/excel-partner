@@ -61,6 +61,8 @@ export const ReadRangeInputSchema = z.object({
   includeFormulas: z.boolean().default(false),
   /** Also return the text as displayed (dates, percentages, currency as the user sees them), parallel to `values`. */
   includeText: z.boolean().default(false),
+  /** Also return bold, italic, underline, strike-through, font colour and fill colour, grouped by identical style. */
+  includeStyles: z.boolean().default(true),
   /** `grid` returns a 2D array; `csv` returns compact CSV text (cheaper for large reads). */
   format: z.enum(["grid", "csv"]).default("grid"),
   /** Return at most this many rows (paging with `offset`); default is the executor cap. */

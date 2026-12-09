@@ -120,7 +120,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     name: "read_range",
     title: "Read range",
     description:
-      "READ. Values (and optionally formulas and displayed text) of an A1 range. Use format `csv` for large ranges: " +
+      "READ. Values of an A1 range, with bold, underline, strike-through and colours in `styles`. Optionally formulas and displayed text. Use format `csv` for large ranges: " +
       "it is much more compact than the default 2D array. Page big ranges with maxRows / offset. " +
       "The result has a `link` for the range: paste it when you point the user at those cells.",
     inputSchema: {
@@ -133,6 +133,11 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
           type: "boolean",
           default: false,
           description: "Also return the text as displayed (dates, %, currency), parallel to `values`. Values alone show dates as serial numbers.",
+        },
+        includeStyles: {
+          type: "boolean",
+          default: true,
+          description: "Also return `styles`: bold, italic, underline, strike-through, font colour and fill colour, grouped by identical ranges (A1 -> style). Cells with none of these are left out. Turn it off for plain values.",
         },
         format: { type: "string", enum: ["grid", "csv"], default: "grid" },
         maxRows: { type: "integer", minimum: 1, maximum: 20000 },

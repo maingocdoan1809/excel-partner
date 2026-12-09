@@ -58,6 +58,32 @@ export function toStyle(props: CellProps, numberFormat: string | undefined, base
   return out;
 }
 
+/** Properties to load with `getCellProperties`; borders only when the caller reports them. */
+export function cellPropertiesQuery(withBorders = true): Excel.CellPropertiesLoadOptions {
+  const side = { style: true, color: true, weight: true };
+  return {
+    format: {
+      font: { bold: true, italic: true, color: true, name: true, size: true, underline: true, strikethrough: true },
+      fill: { color: true },
+      horizontalAlignment: true,
+      ...(withBorders ? { borders: { top: side, bottom: side, left: side, right: side } } : {}),
+    },
+  } as Excel.CellPropertiesLoadOptions;
+}
+
+/** Only the marks that carry meaning when reading data: emphasis, strike-through, font and fill colour. */
+export function toMarkup(props: CellProps): StyleOut {
+  const { bold, italic, underline, strikethrough, fontColor, backgroundColor } = toStyle(props, undefined, {});
+  return {
+    ...(bold ? { bold } : {}),
+    ...(italic ? { italic } : {}),
+    ...(underline ? { underline } : {}),
+    ...(strikethrough ? { strikethrough } : {}),
+    ...(fontColor ? { fontColor } : {}),
+    ...(backgroundColor ? { backgroundColor } : {}),
+  };
+}
+
 export function toBorders(props: CellProps): BorderOut {
   const out: BorderOut = {};
   for (const side of ["top", "bottom", "left", "right"] as const) {

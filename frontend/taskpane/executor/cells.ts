@@ -15,6 +15,7 @@ import {
   applyBorders,
   applyCellStyle,
   cellPosition,
+  cellPropertiesQuery,
   groupByRectangles,
   modalBaseline,
   toBorders,
@@ -132,18 +133,6 @@ export async function getCellRanges(input: GetCellRangesInput): Promise<unknown>
     }
     return result;
   });
-}
-
-function cellPropertiesQuery(): Excel.CellPropertiesLoadOptions {
-  const side = { style: true, color: true, weight: true };
-  return {
-    format: {
-      font: { bold: true, italic: true, color: true, name: true, size: true, underline: true, strikethrough: true },
-      fill: { color: true },
-      horizontalAlignment: true,
-      borders: { top: side, bottom: side, left: side, right: side },
-    },
-  } as Excel.CellPropertiesLoadOptions;
 }
 
 /** Address -> note text for the sheet; empty when this Excel has no notes API or none exist. */

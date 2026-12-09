@@ -13,6 +13,7 @@ import {
   truncateCells,
   workbookName, runExcel } from "./common.js";
 import { cellAddress } from "./audit.js";
+import { cellPropertiesQuery, groupByRectangles, toMarkup, type CellProps, type StyleOut } from "./styles.js";
 
 import { readActiveShape } from "./shapes.js";
 
@@ -223,11 +224,13 @@ export async function readRange(input: ReadRangeInput): Promise<unknown> {
     const cap = Math.max(1, Math.floor(EXECUTOR_CAPS.readCells / Math.max(1, full.columnCount)));
     const rows = Math.max(0, Math.min(input.maxRows ?? cap, cap, full.rowCount - input.offset));
     const empty = rows === 0;
+    let props: { value: unknown } | null = null;
     const page = empty ? null : sheet.getRangeByIndexes(full.rowIndex + input.offset, full.columnIndex, rows, full.columnCount);
     if (page) {
       page.load("values");
       if (input.includeFormulas) page.load("formulas");
       if (input.includeText) page.load("text");
+      props = input.includeStyles ? page.getCellProperties(cellPropertiesQuery(false)) : null;
       await context.sync();
     }
 
@@ -247,7 +250,9 @@ export async function readRange(input: ReadRangeInput): Promise<unknown> {
     };
     const formulas = input.includeFormulas && page ? (page.formulas as string[][]) : input.includeFormulas ? [] : null;
     const text = input.includeText ? (page ? (page.text as string[][]) : []) : undefined;
-    const extra = text ? { text } : {};
+    const styles: Record<string, StyleOut> | undefined =
+      props && page ? groupByRectangles((props.value as CellProps[][]).map((row) => row.map(toMarkup)), full.rowIndex + input.offset, full.columnIndex) : undefined;
+    const extra = { ...(text ? { text } : {}), ...(styles ? { styles } : {}) };
     return input.format === "csv" ? { ...base, csv: toCsv(values), formulas, ...extra } : { ...base, values, formulas, ...extra };
   });
 }
