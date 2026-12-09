@@ -65,11 +65,11 @@ class ToolAdapter extends MockAdapter {
 const servers: GatewayServer[] = [];
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map(s => s.close())); for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true }); });
-async function start(overrides: object = {}, conversationFile?: string, authToken = token) {
+async function start(overrides: object = {}, conversationFile?: string, authToken = token, serverOptions: object = {}, extra: ToolAdapter[] = []) {
   const adapter = new ToolAdapter({ id: "copilot" });
   const config = { ...ConfigSchema.parse({ warmupOnStart: false, ...overrides }), port: 0 };
   const logs: object[] = [];
-  const server = new GatewayServer({ config, token: authToken, tls: null, conversationFile, registry: new ProviderRegistry().register(adapter), log: entry => logs.push(entry) });
+  const server = new GatewayServer({ config, token: authToken, tls: null, conversationFile, registry: extra.reduce((registry, item) => registry.register(item), new ProviderRegistry().register(adapter)), log: entry => logs.push(entry), ...serverOptions });
   servers.push(server); const url = await server.listen();
   const messages: ChatMessage[] = [{ role: "user", content: "read then write" }];
   const post = (body: object = {}, auth = authToken) => fetch(`${url}/v1/messages`, { method: "POST", headers: { "x-api-key": auth, "content-type": "application/json", origin: "https://pivot.claude.ai" },
@@ -640,5 +640,22 @@ describe("gateway text de-duplication", () => {
     const sse = await (await fetch(`${url}/v1/messages`, { method: "POST", headers, body: JSON.stringify({ ...body, stream: true }) })).text();
     const streamed = [...sse.matchAll(/^data: (.+)$/gm)].map(m => JSON.parse(m[1]!)).filter(e => e.type === "content_block_delta").map(e => e.delta.text).join("");
     expect(streamed).toBe("Kết quả kiểm thử");
+  });
+});
+
+describe("model list", () => {
+  it("is sent without a provider CLI that is too slow, and picks its models up on the next request", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>(resolve => { release = resolve; });
+    const h = await start({ enabledProviders: ["copilot", "codex"] }, undefined, token, { modelBudgetMs: 50 }, [new class extends ToolAdapter {
+      async listModels() { await slow; return { models: [{ id: "late-model", name: "Late" }], defaultModelId: null }; }
+    }({ id: "codex" })]);
+    const ids = async () => ((await (await fetch(`${h.url}/v1/models`, { headers: { "x-api-key": token } })).json()).data as Array<{ id: string }>).map(m => m.id);
+    const started = Date.now();
+    expect(await ids()).not.toContain("codex/late-model");
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(h.logs).toContainEqual(expect.objectContaining({ event: "models_slow", provider: "codex" }));
+    release();
+    await vi.waitFor(async () => expect(await ids()).toContain("codex/late-model"));
   });
 });

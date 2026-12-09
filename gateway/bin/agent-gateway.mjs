@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import https from "node:https";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { ConfigSchema, dataDir, loadConfig } from "../dist/config.mjs";
 import { decideRecorded, processOwner } from "./process-record.mjs";
 import { setWindowsStartup, startupNames, windowsRunKey } from "../../bin/windows-startup.mjs";
@@ -199,8 +199,6 @@ async function main() {
       const result = spawnSync(process.execPath, [path.join(packageRoot, "bin", "office-partner.mjs"), command, "gateway"], { stdio: "inherit", windowsHide: true });
       process.exitCode = result.status ?? 1; return;
     }
-    const { dispatchActive } = await import(pathToFileURL(path.join(packageRoot, "bin", "manage.mjs")).href);
-    if (dispatchActive(packageRoot, ["gateway", ...argv])) return;
   }
   if (command === "setup") await setup();
   else if (command === "start") await start(repair);

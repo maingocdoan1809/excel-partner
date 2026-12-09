@@ -16,7 +16,10 @@ function matches(value: string | undefined, secret: string) {
   const a = Buffer.from(value), b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
 }
+/** How long one provider CLI may take to list its models before the list is sent without it. */
+export const MODEL_LIST_BUDGET_MS = 4_000;
 export interface ServerOptions {
+  modelBudgetMs?: number;
   config: GatewayConfig; token: string; tls: { cert: string; key: string } | null;
   registry?: ProviderRegistry; relayEntry?: string; log?: (entry: object) => void;
   onShutdown?: () => void;
@@ -68,7 +71,9 @@ export class GatewayServer {
       const entry = this.options.relayEntry ?? (fs.existsSync(sibling) ? sibling : fileURLToPath(new URL("../../dist/gateway/src/relay.js", import.meta.url)));
       if (!fs.existsSync(entry)) throw new Error("Gateway relay is missing. Build the server before starting it.");
       this.engine = new GatewayEngine(this.options.config, this.registry, { url: this.url, token: this.relayToken, entry, ca: this.options.tls?.cert }, this.options.log, new ConversationStore(this.options.conversationFile));
-      await Promise.all([this.models(), ...(this.options.config.warmupOnStart ? [this.warmup()] : [])]);
+      // The model list is filled in the background: a slow CLI must not keep the gateway from answering.
+      void this.models().catch(() => {});
+      if (this.options.config.warmupOnStart) await this.warmup();
       this.ready = true;
       return this.url;
     } catch (error) { await this.close(); throw error; }
@@ -227,12 +232,27 @@ export class GatewayServer {
     }
     for (const [alias, target] of Object.entries(config.aliases)) if (config.enabledProviders.includes(target.provider)) names.set(alias, `${alias} → ${target.provider}/${target.model ?? "default"}`);
     await Promise.all(config.enabledProviders.map(async provider => {
-      const adapter = this.registry.require(provider);
-      const detection = await adapter.detect();
-      if (!detection.installed) return;
+      const started = Date.now(), budget = this.options.modelBudgetMs ?? MODEL_LIST_BUDGET_MS;
+      const load = (async () => {
+        const detection = await this.registry.require(provider).detect();
+        return detection.installed ? (await this.registry.listModels(provider).catch(error => {
+          this.options.log?.({ event: "models_failed", provider, message: error instanceof Error ? error.message : String(error) });
+          return null;
+        })) ?? { models: [] } : null;
+      })();
+      // One slow CLI gets a fixed time, then the list goes out without it; its answer is picked up on the next request.
+      let timer: NodeJS.Timeout | undefined;
+      const late = Symbol("late");
+      const result = await Promise.race([load, new Promise<typeof late>(resolve => { timer = setTimeout(() => resolve(late), budget); })]).finally(() => clearTimeout(timer));
+      if (result === late) {
+        this.options.log?.({ event: "models_slow", provider, budgetMs: budget });
+        void load.then(() => { if (this.catalog) this.catalog.expires = 0; }, () => {});
+        return;
+      }
+      this.options.log?.({ event: "models_listed", provider, ms: Date.now() - started, count: result?.models.length ?? 0 });
+      if (!result) return;
       names.set(`${provider}/default`, `${provider} · default CLI model`);
-      const catalog = await this.registry.listModels(provider).catch(() => null);
-      for (const model of catalog?.models ?? []) names.set(`${provider}/${model.id}`, `${provider} · ${model.name}`);
+      for (const model of result.models) names.set(`${provider}/${model.id}`, `${provider} · ${model.name}`);
     }));
     for (const [id, label] of [...names]) if (!/claude|sonnet|opus|haiku|anthropic/i.test(id)) names.set(`${id} [Claude API]`, `${label} · Claude API protocol`);
     const first = `${config.defaultRoute.provider}/default`;
