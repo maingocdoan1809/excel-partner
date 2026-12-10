@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import type { ProviderId } from "../../protocol/src/index.js";
 import { createDefaultRegistry, type ProviderRegistry } from "../../providers/src/registry.js";
+import type { ProviderModelCatalog } from "../../providers/src/types.js";
 import { refuseForeignPeers, type PeerCheck } from "../../shared/src/peer-identity.js";
 import { GatewayEngine } from "./engine.js";
 import { ConversationStore } from "./conversations.js";
@@ -18,6 +20,7 @@ function matches(value: string | undefined, secret: string) {
 }
 /** How long one provider CLI may take to list its models before the list is sent without it. */
 export const MODEL_LIST_BUDGET_MS = 4_000;
+const MODEL_CATALOG_TTL_MS = 300_000;
 export interface ServerOptions {
   modelBudgetMs?: number;
   config: GatewayConfig; token: string; tls: { cert: string; key: string } | null;
@@ -37,8 +40,11 @@ export class GatewayServer {
   private ready = false;
   private maintenance = false;
   private readonly probing = new Map<string, Promise<ApiMessage>>();
-  private catalog?: { value: Awaited<ReturnType<GatewayServer["computeModels"]>>; expires: number };
-  private catalogLoading?: Promise<Awaited<ReturnType<GatewayServer["computeModels"]>>>;
+  private catalog?: { value: ReturnType<GatewayServer["buildCatalog"]>; expires: number };
+  private catalogLoading?: Promise<ReturnType<GatewayServer["buildCatalog"]>>;
+  private catalogTimer?: NodeJS.Timeout;
+  private readonly providerModels = new Map<ProviderId, ProviderModelCatalog>();
+  private readonly providerLoads = new Map<ProviderId, Promise<ProviderModelCatalog | null>>();
   constructor(readonly options: ServerOptions) {
     if (!options.token || options.token.length < 16) throw new Error("Gateway token must contain at least 16 characters");
     this.registry = options.registry ?? createDefaultRegistry({ bridgeUrl: "", mcp: { command: "", args: [] },
@@ -73,6 +79,8 @@ export class GatewayServer {
       this.engine = new GatewayEngine(this.options.config, this.registry, { url: this.url, token: this.relayToken, entry, ca: this.options.tls?.cert }, this.options.log, new ConversationStore(this.options.conversationFile));
       // The model list is filled in the background: a slow CLI must not keep the gateway from answering.
       void this.models().catch(() => {});
+      this.catalogTimer = setInterval(() => { if (!this.stopping) void this.models().catch(() => {}); }, MODEL_CATALOG_TTL_MS);
+      this.catalogTimer.unref();
       if (this.options.config.warmupOnStart) await this.warmup();
       this.ready = true;
       return this.url;
@@ -215,15 +223,61 @@ export class GatewayServer {
   private async models() {
     if (this.catalog && this.catalog.expires > Date.now()) return this.catalog.value;
     if (!this.catalogLoading) {
-      this.catalogLoading = this.computeModels().then(value => {
-        this.catalog = { value, expires: Date.now() + 300_000 }; return value;
+      this.catalogLoading = this.computeModels().then(() => {
+        const value = this.buildCatalog();
+        this.catalog = { value, expires: Date.now() + MODEL_CATALOG_TTL_MS };
+        return value;
       }).finally(() => { this.catalogLoading = undefined; });
       void this.catalogLoading.catch(() => {});
     }
     // Native CLI discovery must not block the client's five-second login window.
     return this.catalog?.value ?? this.catalogLoading;
   }
+  private loadProviderModels(provider: ProviderId): Promise<ProviderModelCatalog | null> {
+    const existing = this.providerLoads.get(provider);
+    if (existing) return existing;
+    const load = (async () => {
+      const detection = await this.registry.require(provider).detect();
+      return detection.installed ? (await this.registry.listModels(provider).catch(error => {
+        this.options.log?.({ event: "models_failed", provider, message: error instanceof Error ? error.message : String(error) });
+        return null;
+      })) ?? { models: [], defaultModelId: null } : null;
+    })().finally(() => { if (this.providerLoads.get(provider) === load) this.providerLoads.delete(provider); });
+    this.providerLoads.set(provider, load);
+    return load;
+  }
   private async computeModels() {
+    const config = this.options.config;
+    await Promise.all(config.enabledProviders.map(async provider => {
+      const cached = this.registry.cachedModels(provider);
+      if (cached) {
+        this.providerModels.set(provider, cached);
+        return;
+      }
+      const started = Date.now(), budget = this.options.modelBudgetMs ?? MODEL_LIST_BUDGET_MS;
+      const load = this.loadProviderModels(provider);
+      // One slow CLI gets a fixed time, then the list goes out without it; when it finishes in the background,
+      // the catalog is rebuilt immediately so the next request has its models without waiting on detect() again.
+      let timer: NodeJS.Timeout | undefined;
+      const late = Symbol("late");
+      const result = await Promise.race([load, new Promise<typeof late>(resolve => { timer = setTimeout(() => resolve(late), budget); })]).finally(() => clearTimeout(timer));
+      if (result === late) {
+        this.options.log?.({ event: "models_slow", provider, budgetMs: budget });
+        void load.then(loaded => {
+          if (this.stopping) return;
+          this.options.log?.({ event: "models_listed", provider, ms: Date.now() - started, count: loaded?.models.length ?? 0 });
+          if (loaded) this.providerModels.set(provider, loaded);
+          else this.providerModels.delete(provider);
+          if (this.catalog) this.catalog = { value: this.buildCatalog(), expires: Date.now() + MODEL_CATALOG_TTL_MS };
+        }, () => {});
+        return;
+      }
+      this.options.log?.({ event: "models_listed", provider, ms: Date.now() - started, count: result?.models.length ?? 0 });
+      if (result) this.providerModels.set(provider, result);
+      else this.providerModels.delete(provider);
+    }));
+  }
+  private buildCatalog() {
     const names = new Map<string, string>();
     const config = this.options.config;
     for (const model of config.compatibilityModels) {
@@ -231,29 +285,12 @@ export class GatewayServer {
       names.set(model, `${model} → ${target.provider}/${target.model ?? "default"}`);
     }
     for (const [alias, target] of Object.entries(config.aliases)) if (config.enabledProviders.includes(target.provider)) names.set(alias, `${alias} → ${target.provider}/${target.model ?? "default"}`);
-    await Promise.all(config.enabledProviders.map(async provider => {
-      const started = Date.now(), budget = this.options.modelBudgetMs ?? MODEL_LIST_BUDGET_MS;
-      const load = (async () => {
-        const detection = await this.registry.require(provider).detect();
-        return detection.installed ? (await this.registry.listModels(provider).catch(error => {
-          this.options.log?.({ event: "models_failed", provider, message: error instanceof Error ? error.message : String(error) });
-          return null;
-        })) ?? { models: [] } : null;
-      })();
-      // One slow CLI gets a fixed time, then the list goes out without it; its answer is picked up on the next request.
-      let timer: NodeJS.Timeout | undefined;
-      const late = Symbol("late");
-      const result = await Promise.race([load, new Promise<typeof late>(resolve => { timer = setTimeout(() => resolve(late), budget); })]).finally(() => clearTimeout(timer));
-      if (result === late) {
-        this.options.log?.({ event: "models_slow", provider, budgetMs: budget });
-        void load.then(() => { if (this.catalog) this.catalog.expires = 0; }, () => {});
-        return;
-      }
-      this.options.log?.({ event: "models_listed", provider, ms: Date.now() - started, count: result?.models.length ?? 0 });
-      if (!result) return;
+    for (const provider of config.enabledProviders) {
+      const result = this.providerModels.get(provider);
+      if (!result) continue;
       names.set(`${provider}/default`, `${provider} · default CLI model`);
       for (const model of result.models) names.set(`${provider}/${model.id}`, `${provider} · ${model.name}`);
-    }));
+    }
     for (const [id, label] of [...names]) if (!/claude|sonnet|opus|haiku|anthropic/i.test(id)) names.set(`${id} [Claude API]`, `${label} · Claude API protocol`);
     const first = `${config.defaultRoute.provider}/default`;
     const rank = (id: string) => id === first ? 0 : id === `${first} [Claude API]` ? 1 : 2;
@@ -289,6 +326,7 @@ export class GatewayServer {
   async close() {
     if (this.stopping) return;
     this.stopping = true;
+    if (this.catalogTimer) { clearInterval(this.catalogTimer); this.catalogTimer = undefined; }
     await this.engine?.close();
     await this.registry.disposeAll();
     await Promise.all(this.servers.map(server => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); })));

@@ -658,4 +658,26 @@ describe("model list", () => {
     release();
     await vi.waitFor(async () => expect(await ids()).toContain("codex/late-model"));
   });
+
+  it("preloads slow providers in the background before the first client request and reuses cached models without re-running detect", async () => {
+    let release!: () => void;
+    const slow = new Promise<void>(resolve => { release = resolve; });
+    let detectCalls = 0;
+    const h = await start({ enabledProviders: ["copilot", "codex"] }, undefined, token, { modelBudgetMs: 50 }, [new class extends ToolAdapter {
+      override async detect() {
+        detectCalls += 1;
+        await slow;
+        return super.detect();
+      }
+      async listModels() { return { models: [{ id: "preloaded-model", name: "Preloaded" }], defaultModelId: null }; }
+    }({ id: "codex" })]);
+    const ids = async () => ((await (await fetch(`${h.url}/v1/models`, { headers: { "x-api-key": token } })).json()).data as Array<{ id: string }>).map(m => m.id);
+    // Wait until the startup preload hits the budget, then let the slow detect finish before any client connects.
+    await vi.waitFor(() => expect(h.logs).toContainEqual(expect.objectContaining({ event: "models_slow", provider: "codex" })));
+    release();
+    await vi.waitFor(() => expect(h.logs).toContainEqual(expect.objectContaining({ event: "models_listed", provider: "codex", count: 1 })));
+    // The very first client request already receives the preloaded model without calling detect again.
+    expect(await ids()).toContain("codex/preloaded-model");
+    expect(detectCalls).toBe(1);
+  });
 });

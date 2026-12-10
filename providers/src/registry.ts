@@ -9,6 +9,8 @@ import { AntigravityAdapter } from "./antigravity/adapter.js";
 import { ProfiledAdapter, type AdapterClass } from "./profiled.js";
 import type { TerminalAgentSpec } from "./terminal-agent.js";
 
+const MODEL_CACHE_TTL_MS = 5 * 60_000;
+
 export class ProviderRegistry {
   private readonly adapters = new Map<ProviderId, ProviderAdapter>();
   private readonly modelCatalogs = new Map<ProviderId, { at: number; value: ProviderModelCatalog; revision?: string }>();
@@ -35,10 +37,16 @@ export class ProviderRegistry {
     return [...this.adapters.keys()];
   }
 
-  async listModels(id: ProviderId): Promise<ProviderModelCatalog> {
+  cachedModels(id: ProviderId): ProviderModelCatalog | null {
     const adapter = this.require(id), revision = adapter.runtimeRevision?.();
     const cached = this.modelCatalogs.get(id);
-    if (cached && cached.revision === revision && Date.now() - cached.at < 5 * 60_000) return cached.value;
+    return cached && cached.revision === revision && Date.now() - cached.at < MODEL_CACHE_TTL_MS ? cached.value : null;
+  }
+
+  async listModels(id: ProviderId): Promise<ProviderModelCatalog> {
+    const cached = this.cachedModels(id);
+    if (cached) return cached;
+    const adapter = this.require(id), revision = adapter.runtimeRevision?.();
     const pending = this.modelLoading.get(id);
     if (pending && pending.revision === revision && pending.adapter === adapter) return pending.promise;
     const loading = { revision, adapter, promise: undefined as unknown as Promise<ProviderModelCatalog> };
