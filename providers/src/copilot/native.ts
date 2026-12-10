@@ -125,8 +125,9 @@ export class CopilotNativeSessions {
       });
     }
     if (web) tools.addBuiltIn(["web_search", "web_fetch"]);
-    // The odoo-test skill runs its planner and executors as sub-agents and drives them with `oqa`: the agent tools and a shell (only `oqa` commands are approved below).
-    tools.addBuiltIn([...AGENT_BUILTIN_TOOLS]);
+    // The odoo-test skill runs its planner and executors as sub-agents and drives them with `oqa` in pane sessions.
+    // Gateway sessions supply their own client tool catalog and must never expose provider shell or agent built-ins.
+    if (!ctx.mcp.toolNames) tools.addBuiltIn([...AGENT_BUILTIN_TOOLS]);
     const config: SessionConfig = {
       model: ctx.model ?? undefined, streaming: true, availableTools: tools,
       // The CLI starts its own GitHub MCP server with every session, and the first message waits for it to connect (about
@@ -140,7 +141,7 @@ export class CopilotNativeSessions {
       ...(ctx.systemPrompt?.trim() ? { systemMessage: { mode: ctx.systemPromptMode ?? "append", content: ctx.systemPrompt } } : {}),
       tools: hostTools,
       toolSearch: { enabled: false },
-      onPermissionRequest: request => (web && request.kind === "url") || (request.kind === "shell" && isOqaCommand(request.fullCommandText)) ? { kind: "approve-once" } : { kind: "reject" },
+      onPermissionRequest: request => (web && request.kind === "url") || (!ctx.mcp.toolNames && request.kind === "shell" && isOqaCommand(request.fullCommandText)) ? { kind: "approve-once" } : { kind: "reject" },
       onUserInputRequest: async request => {
         const active = state?.active;
         if (!active || active.signal.aborted || active.controller.signal.aborted) throw new Error("Question cancelled");

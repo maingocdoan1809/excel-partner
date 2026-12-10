@@ -680,4 +680,81 @@ describe("model list", () => {
     expect(await ids()).toContain("codex/preloaded-model");
     expect(detectCalls).toBe(1);
   });
+
+  it("does not wedge a conversation into 409 when a rejected provider tool ends a turn with empty text", async () => {
+    let attempt = 0;
+    const h = await start({ enabledProviders: ["copilot"] }, undefined, token, undefined, [new class extends ToolAdapter {
+      override async *sendTurn(input: SendTurnInput): AsyncIterable<ProviderEvent> {
+        attempt += 1;
+        yield { type: "session_info", requestId: input.requestId, provider: "copilot", providerSessionId: "native-empty-retry" };
+        yield { type: "turn_started", requestId: input.requestId };
+        if (attempt === 1) {
+          yield { type: "message_completed", requestId: input.requestId, text: "Turn 1 OK" };
+          yield { type: "turn_finished", requestId: input.requestId, reason: "completed" };
+          return;
+        }
+        if (attempt === 2) {
+          yield { type: "tool_started", requestId: input.requestId, callId: "blocked-1", tool: "powershell", args: {} };
+          yield { type: "tool_finished", requestId: input.requestId, callId: "blocked-1", tool: "powershell", ok: false, error: "rejected" };
+          yield { type: "turn_finished", requestId: input.requestId, reason: "completed" };
+          return;
+        }
+        yield { type: "message_completed", requestId: input.requestId, text: "Turn 2 recovered" };
+        yield { type: "turn_finished", requestId: input.requestId, reason: "completed" };
+      }
+    }({ id: "copilot" })]);
+    const send = (messages: unknown[]) => fetch(`${h.url}/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": token, "content-type": "application/json" },
+      body: JSON.stringify({ model: "copilot/default", max_tokens: 100, metadata: { user_id: JSON.stringify({ session_id: "chat-empty-retry" }) }, messages }),
+    });
+    const first = await send([{ role: "user", content: "hello" }]);
+    expect(first.status).toBe(200);
+    const secondHistory = [{ role: "user", content: "hello" }, { role: "assistant", content: "Turn 1 OK" }, { role: "user", content: "read file" }];
+    const failed = await send(secondHistory);
+    expect(failed.status).toBe(502);
+    const retried = await send(secondHistory);
+    expect(retried.status).toBe(200);
+    expect((await retried.json()).content[0].text).toBe("Turn 2 recovered");
+  });
+
+  it("surfaces terminal 409 conflicts as a clear SSE notice for Office add-in streams while keeping 409 for direct API calls", async () => {
+    let providerTurns = 0;
+    const h = await start({ enabledProviders: ["copilot"] }, undefined, token, undefined, [new class extends ToolAdapter {
+      override async *sendTurn(input: SendTurnInput): AsyncIterable<ProviderEvent> {
+        providerTurns += 1;
+        yield { type: "session_info", requestId: input.requestId, provider: "copilot", providerSessionId: "native-conflict-notice" };
+        yield { type: "turn_started", requestId: input.requestId };
+        yield { type: "message_completed", requestId: input.requestId, text: "Done" };
+        yield { type: "turn_finished", requestId: input.requestId, reason: "completed" };
+      }
+    }({ id: "copilot" })]);
+    const meta = { user_id: JSON.stringify({ session_id: "chat-conflict-notice" }) };
+    const first = await fetch(`${h.url}/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": token, "content-type": "application/json" },
+      body: JSON.stringify({ model: "copilot/default", max_tokens: 100, metadata: meta, messages: [{ role: "user", content: "hello" }] }),
+    });
+    expect(first.status).toBe(200);
+    // Direct API client (no Origin) still receives strict HTTP 409 on repeated/edited history.
+    const apiConflict = await fetch(`${h.url}/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": token, "content-type": "application/json" },
+      body: JSON.stringify({ model: "copilot/default", max_tokens: 100, metadata: meta, messages: [{ role: "user", content: "hello" }] }),
+    });
+    expect(apiConflict.status).toBe(409);
+    // Browser add-in stream receives a clear SSE notice without starting another provider turn.
+    const addinConflict = await fetch(`${h.url}/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": token, "content-type": "application/json", origin: "https://pivot.claude.ai" },
+      body: JSON.stringify({ model: "copilot/default", max_tokens: 100, stream: true, metadata: meta, messages: [{ role: "user", content: "hello" }] }),
+    });
+    expect(addinConflict.status).toBe(200);
+    expect(addinConflict.headers.get("x-agent-gateway-conflict")).toBe("409");
+    const sse = await addinConflict.text();
+    expect(sse).toContain("[Gateway]");
+    expect(sse).toContain("start a new chat");
+    expect(providerTurns).toBe(1);
+    expect(h.logs).toContainEqual(expect.objectContaining({ event: "error", status: 409, surfacedAsMessage: true }));
+  });
 });

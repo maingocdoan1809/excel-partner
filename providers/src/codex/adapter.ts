@@ -184,7 +184,7 @@ export class CodexAdapter extends BaseCliAdapter {
         ...(ctx.resumeSessionId ? { threadId: ctx.resumeSessionId } : { ephemeral: false }),
         cwd,
         ...(ctx.model ? { model: ctx.model } : {}),
-        approvalPolicy: "never",
+        approvalPolicy: "untrusted",
         sandbox: "read-only",
         developerInstructions: [
           "Current session tool configuration supersedes Excel-only and no-web restrictions from earlier turns.",

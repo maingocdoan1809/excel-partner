@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly type: string, message: string) { super(message); }
+  constructor(readonly status: number, readonly type: string, message: string, readonly terminalConflict = false) { super(message); }
 }
 const block = z.object({ type: z.string() }).passthrough();
 export const MessageSchema = z.object({ role: z.enum(["user", "assistant"]), content: z.union([z.string(), z.array(block)]) });

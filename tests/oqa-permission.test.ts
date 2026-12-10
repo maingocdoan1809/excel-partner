@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isOqaCommand } from "../providers/src/copilot/oqa-permission.js";
+import { AGENT_BUILTIN_TOOLS, isOqaCommand } from "../providers/src/copilot/oqa-permission.js";
 
 describe("isOqaCommand", () => {
+  it("never exposes powershell in Copilot built-in tools", () => {
+    expect(AGENT_BUILTIN_TOOLS).not.toContain("powershell");
+  });
   it.each([
     "oqa next --ws astragate --session 20261202-115618-ab18",
     "oqa wait --until dispatch --timeout 30",

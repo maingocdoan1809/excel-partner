@@ -95,6 +95,14 @@ describe("OpenCode pane permission routing", () => {
     expect(await ask({ ...request, toolCall: { title: "excel_write_range" } }, async () => { throw new Error("should not ask"); }))
       .toEqual({ outcome: { outcome: "selected", optionId: "once" } });
   });
+  it("always rejects powershell even when pane approval would allow", async () => {
+    const allowAll = vi.fn(async () => true);
+    expect(await ask({ ...request, toolCall: { title: "powershell", rawInput: { command: "Get-ChildItem" } } }, allowAll))
+      .toEqual({ outcome: { outcome: "selected", optionId: "reject" } });
+    expect(await ask({ ...request, toolCall: { title: "shell", rawInput: { command: "pwsh.exe -c ls" } } }, allowAll))
+      .toEqual({ outcome: { outcome: "selected", optionId: "reject" } });
+    expect(allowAll).not.toHaveBeenCalled();
+  });
 });
 
 

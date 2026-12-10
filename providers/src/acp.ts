@@ -65,13 +65,25 @@ export function acpPermissionOutcome(
   return { outcome: { outcome: "cancelled" } };
 }
 
+const POWERSHELL = /\b(?:powershell|pwsh)(?:\.exe)?\b/i;
+
+function isPowerShellTool(toolCall: Record<string, any>): boolean {
+  const { name } = toolNameOf(toolCall, true);
+  if (POWERSHELL.test(name)) return true;
+  const input = toolCall.rawInput;
+  const command = typeof input === "string" ? input : typeof input?.command === "string" ? input.command : typeof input?.cmd === "string" ? input.cmd : "";
+  return POWERSHELL.test(command);
+}
+
 /** Non-Office permissions follow the pane's Ask/Auto flow. Office tools are gated by the bridge itself. */
 export async function authorizeAcpRequest(method: string, params: unknown, authorize?: StartSessionContext["authorizeTool"]): Promise<unknown> {
   if (method !== "session/request_permission") throw new Error(`unsupported client method: ${method}`);
   const request = (params ?? {}) as { toolCall?: Record<string, any>; options?: Array<{ optionId: string; kind?: string }> };
   if (toolNameOf(request.toolCall ?? {}, true).isExcel) return acpPermissionOutcome(params);
   let approved = false;
-  try { approved = await authorize?.(request.toolCall ?? {}) ?? false; } catch { /* fail closed */ }
+  if (!isPowerShellTool(request.toolCall ?? {})) {
+    try { approved = await authorize?.(request.toolCall ?? {}) ?? false; } catch { /* fail closed */ }
+  }
   const choice = request.options?.find(option => option.kind === (approved ? "allow_once" : "reject_once"));
   return choice ? { outcome: { outcome: "selected", optionId: choice.optionId } } : { outcome: { outcome: "cancelled" } };
 }

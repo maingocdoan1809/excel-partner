@@ -143,7 +143,7 @@ export class GatewayServer {
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
     res.setHeader("access-control-allow-headers", req.headers["access-control-request-headers"] ?? "x-api-key, authorization, content-type, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access");
     res.setHeader("access-control-allow-private-network", "true");
-    res.setHeader("access-control-expose-headers", "request-id, x-agent-gateway-provider, x-agent-gateway-model, x-agent-gateway-usage");
+    res.setHeader("access-control-expose-headers", "request-id, x-agent-gateway-provider, x-agent-gateway-model, x-agent-gateway-usage, x-agent-gateway-conflict");
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     if (req.method === "GET" && ["/", "/health"].includes(route)) return this.json(res, 200, { status: "ok", service: "agent-gateway", mode: "cli", ready: this.ready, sessions: this.engine?.activeSessions ?? 0, busySessions: this.engine?.busySessions ?? 0, instance: process.env.AGENT_GATEWAY_INSTANCE ?? null });
     const valid = matches(typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"] : undefined, this.options.token)
@@ -194,7 +194,18 @@ export class GatewayServer {
         content: [{ type: "text", text: "" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } satisfies ApiMessage);
     }
     const owner = createHash("sha256").update(this.options.token).digest("hex");
-    const running = this.engine.open(request, target, owner);
+    let running;
+    try { running = this.engine.open(request, target, owner); }
+    catch (error) {
+      // Official browser add-ins retry HTTP 409 silently and hide the reason; surface terminal conversation conflicts
+      // as a clear assistant notice without starting a provider turn or altering conversation checkpoints.
+      if (request.stream && origin && error instanceof ApiError && error.status === 409 && error.terminalConflict) {
+        this.options.log?.({ event: "error", status: error.status, type: error.type, detail: error.message, surfacedAsMessage: true });
+        res.setHeader("x-agent-gateway-conflict", "409");
+        return this.streamNotice(res, request.model, `[Gateway] ${error.message}\n\nNo provider action was run to keep your document safe. Please start a new chat to continue.`);
+      }
+      throw error;
+    }
     res.once("close", () => { if (!res.writableFinished) running.cancel(); });
     if (!request.stream) return this.json(res, 200, await running.segment.result);
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no" });
@@ -219,6 +230,17 @@ export class GatewayServer {
       send("message_delta", { type: "message_delta", delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: message.usage });
       send("message_stop", { type: "message_stop" }); res.end();
     } finally { unsubscribe(); clearInterval(keepalive); }
+  }
+  private streamNotice(res: http.ServerResponse, model: string, text: string) {
+    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no" });
+    const send = (type: string, data: object) => { if (!res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); };
+    send("message_start", { type: "message_start", message: { id: `msg_agw_conflict_${randomUUID().replaceAll("-", "")}`, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
+    send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+    send("content_block_stop", { type: "content_block_stop", index: 0 });
+    send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { input_tokens: 0, output_tokens: 0 } });
+    send("message_stop", { type: "message_stop" });
+    res.end();
   }
   private async models() {
     if (this.catalog && this.catalog.expires > Date.now()) return this.catalog.value;

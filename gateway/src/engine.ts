@@ -62,6 +62,8 @@ interface Job {
   timeout?: NodeJS.Timeout; disposed: boolean;
   /** True once this turn called any tool; text-only turns can be retried safely. */
   sideEffects: boolean;
+  /** True once this turn invoked a client or external MCP tool through the gateway. */
+  invokedTools: boolean;
   traceId: string; startedAt: number; segmentStartedAt: number; firstText: boolean; lastTextAt?: number; toolWaitAt?: number;
 }
 
@@ -198,14 +200,14 @@ export class GatewayEngine {
     const identified = key ? retained.find(job => job.conversationKey === key) : undefined;
     const saved = key ? this.conversations.get(key) : undefined;
     if (identified && !identified.idle) throw new ApiError(409, "invalid_request_error", "This conversation already has an active turn or unresolved client tools");
-    if (key && !identified && saved && saved.status !== "idle") throw new ApiError(409, "invalid_request_error", "This conversation has an interrupted or failed turn. Its actions may already have executed; automatic replay is disabled. Start a new chat after inspecting workbook state.");
+    if (key && !identified && saved && saved.status !== "idle") throw new ApiError(409, "invalid_request_error", "This conversation has an interrupted or failed turn. Its actions may already have executed; automatic replay is disabled. Start a new chat after inspecting workbook state.", true);
     const candidates = retained.filter(job => job.idle && job.owner === owner
       && job.route.provider === route.provider && job.historyLength !== undefined
       && (key ? job === identified : job.conversationKey === undefined)
       && request.messages.length > job.historyLength
       && request.messages[job.historyLength]?.role === "user"
       && job.completedHistory && matchesHistory(job.completedHistory, prefixHash(job.historyLength)));
-    if (identified && !candidates.length) throw new ApiError(409, "invalid_request_error", "Conversation ID matches, but supplied history is edited, truncated, or repeats a completed turn. No provider turn was sent.");
+    if (identified && !candidates.length) throw new ApiError(409, "invalid_request_error", "Conversation ID matches, but supplied history is edited, truncated, or repeats a completed turn. No provider turn was sent.", true);
     if (candidates.length === 1) {
       const job = candidates[0]!;
       const appended = request.messages.slice(job.historyLength!);
@@ -246,7 +248,7 @@ export class GatewayEngine {
         providerChatSessionId: null, providerModel: null, providerEffort: route.effort,
         systemPromptRevision: null, capabilities: { webSearch: false, playwright: false } },
       controller: new AbortController(), turnController: new AbortController(), pending: new Map(), exposed: new Set(),
-      segment: new Segment(request.model), disposed: false, idle: false, sideEffects: false,
+      segment: new Segment(request.model), disposed: false, idle: false, sideEffects: false, invokedTools: false,
       traceId: "", startedAt: 0, segmentStartedAt: 0, firstText: false };
     this.jobs.set(job.id, job);
     job.completedHistory = checkpoint?.history;
@@ -281,6 +283,7 @@ export class GatewayEngine {
   private startTurn(job: Job, messages: ChatMessage[], match: string) {
     job.traceId = randomUUID();
     job.sideEffects = false;
+    job.invokedTools = false;
     job.startedAt = job.segmentStartedAt = performance.now();
     job.firstText = false;
     job.lastTextAt = undefined;
@@ -338,6 +341,7 @@ export class GatewayEngine {
     const external = this.mcpRequests.get(job.request)?.get(name);
     if (this.mcpServers && external) {
       job.sideEffects = true;
+      job.invokedTools = true;
       const result = await invokeRegisteredMcpTool(this.mcpServers, {
         sessionId: job.id, enabled: new Set(this.config.enabledMcpServers), signal: job.turnController.signal,
         isActive: () => !job.disposed && !job.idle,
@@ -346,6 +350,7 @@ export class GatewayEngine {
       return toolResultToMcp(result);
     }
     job.sideEffects = true;
+    job.invokedTools = true;
     const callId = `toolu_agw_${randomUUID().replaceAll("-", "")}`;
     const promise = new Promise((resolve, reject) => {
       job.pending.set(callId, { id: callId, name, input, exposed: false, resolve, reject });
@@ -374,6 +379,8 @@ export class GatewayEngine {
     this.trace(job, "runtime_ready", { runtime: opened ? nativeSessionId ? "resumed" : "new" : "reused" });
     let streamed = "";
     let reason = "error";
+    let inFlightProviderTools = 0;
+    let succeededProviderTool = false;
     for await (const event of this.sessions.sendTurn(job.state, { requestId: randomUUID(), model: job.route.model, effort: job.route.effort,
       systemPrompt: system, prompt, images: turnImages(messages), selection: null, signal: job.turnController.signal })) {
       if (job.disposed) break;
@@ -390,9 +397,17 @@ export class GatewayEngine {
         if (!streamed) job.segment.append(event.text);
         streamed = "";
       }
-      if (event.type === "tool_started") job.sideEffects = true;
-      if (event.type === "tool_started") this.trace(job, "provider_tool_started", { tool: event.tool });
-      if (event.type === "tool_finished") this.trace(job, "provider_tool_finished", { tool: event.tool, ok: event.ok });
+      if (event.type === "tool_started") {
+        inFlightProviderTools += 1;
+        job.sideEffects = true;
+        this.trace(job, "provider_tool_started", { tool: event.tool });
+      }
+      if (event.type === "tool_finished") {
+        inFlightProviderTools = Math.max(0, inFlightProviderTools - 1);
+        if (event.ok) succeededProviderTool = true;
+        if (!job.invokedTools && !succeededProviderTool && inFlightProviderTools === 0) job.sideEffects = false;
+        this.trace(job, "provider_tool_finished", { tool: event.tool, ok: event.ok });
+      }
       if (event.type === "usage_update") job.usage = event.usage;
       if (event.type === "error") throw new ApiError(event.code === "login_required" ? 401 : 502, event.code === "login_required" ? "authentication_error" : "api_error", event.message);
       if (event.type === "turn_finished") reason = event.reason;
@@ -400,6 +415,7 @@ export class GatewayEngine {
     if (job.disposed) return;
     if (reason !== "completed") throw new ApiError(502, "api_error", `Provider turn ended: ${reason}`);
     if (job.pending.size) throw new ApiError(502, "api_error", "Provider finished before pending client tools were resolved");
+    if (!job.segment.text.trim()) throw new ApiError(502, "api_error", "Provider ended the turn without a response");
     clearTimeout(job.timeout);
     this.trace(job, "completed", { segmentMs: Math.round(performance.now() - job.segmentStartedAt),
       afterTextMs: job.lastTextAt === undefined ? null : Math.round(performance.now() - job.lastTextAt) });

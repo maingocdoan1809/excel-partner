@@ -650,6 +650,7 @@ export class OpencodeAdapter extends BaseCliAdapter {
           permissions: [
             { action: "*", resource: "*", effect: "ask" },
             { action: "websearch", resource: "*", effect: "deny" },
+            { action: "powershell", resource: "*", effect: "deny" },
             // V2 reaches MCP tools through Code Mode. Nested operations
             // still enforce their own permissions and pane authorization.
             { action: "execute", resource: "*", effect: "allow" },
@@ -658,6 +659,7 @@ export class OpencodeAdapter extends BaseCliAdapter {
         } : { permission: {
           "*": "ask",
           websearch: "deny",
+          powershell: "deny",
           ...(questions ? { question: "allow" } : {}),
           [`${MCP_SERVER_NAME}_*`]: "allow",
         } }),
